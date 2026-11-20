@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { normalizeMedia } from '../src/domain/library.ts'
+import { filterMedia } from '../src/domain/shelf-query.ts'
+import { validateFileHeader } from '../src/domain/private-books.ts'
+import type { PrivateBook } from '../src/domain/private-books.ts'
+import { createBookCatalog, preferredCopy } from '../src/domain/book-display.ts'
+import { dailySpotlight, nextSpotlightDelay, spotlightDate } from '../src/domain/spotlight.ts'
+import { validateCatalogs, validatePublicDirectory } from '../tools/build-safety.ts'
+const root = fileURLToPath(new URL('../', import.meta.url))
+const entry = { id: 'a-book', title: '一本书', kind: 'book', status: 'unmarked', tags: [] }
+const normalize = (items: unknown[]) => normalizeMedia({ items })
+
+test('daily spotlight is stable for a whole UTC+8 day and input order does not change the draw', () => {
+  const { items } = validateCatalogs(root)
+  const before = items.map(item => item.id)
+  const morning = new Date('2026-11-17T00:10:00+08:00')
+  const evening = new Date('2026-11-17T23:59:59+08:00')
+  const ids = (day: string, source = items) => dailySpotlight(source, day).map(item => item.id)
+  assert.deepEqual(ids(spotlightDate(morning)), ids(spotlightDate(evening), [...items].reverse()))
+  assert.notDeepEqual(ids('2026-11-17'), ids('2026-11-18'))
+  assert.equal(new Set(ids('2026-11-17')).size, 5)
+  assert.ok(dailySpotlight(items, '2026-11-17').every(item => item.kind === 'book' && item.cover))
+  assert.deepEqual(items.map(item => item.id), before)
+})
+
+test('daily spotlight changes at site midnight and handles a small or empty library', () => {
+  assert.equal(spotlightDate(new Date('2026-11-16T15:59:59Z')), '2026-11-16')
+  assert.equal(spotlightDate(new Date('2026-11-16T16:00:00Z')), '2026-11-17')
+  assert.equal(nextSpotlightDelay(new Date('2026-11-16T15:59:59Z')), 1000)
+  assert.equal(nextSpotlightDelay(new Date('2026-11-16T16:00:00Z')), 86_400_000)
+  const items = normalize([{ ...entry, id: 'one', cover: '/covers/one.webp' }, { ...entry, id: 'two', cover: '/covers/two.webp' }, { ...entry, id: 'no-cover' }, { ...entry, id: 'film', kind: 'movie', cover: '/covers/film.webp' }])
+  assert.equal(dailySpotlight(items, '2026-11-17').length, 2)
+  assert.deepEqual(dailySpotlight([], '2026-11-17'), [])
+})
+
+test('private book identity stays consistent across library, journal and reader', () => {
+  const items = normalize([
+    { ...entry, id: 'first', title: '思考，快与慢', subtitle: '第一版' },
+    { ...entry, id: 'second', title: '思考，快与慢', subtitle: '第二版' },
+    { ...entry, id: 'art', title: '爱的艺术' },
+  ])
+  const book: PrivateBook = { id: 'file-id', filename: '思考，快与慢.epub', format: 'epub', size: 1, blob: new Blob(), addedAt: '2026-11-16', entryId: null, trashed: false }
+  const { describe } = createBookCatalog(items)
+  assert.equal(describe(book).item, undefined)
+  assert.equal(describe(book).title, '思考，快与慢')
+  assert.equal(describe({ ...book, filename: '思考，快与慢（第二版）.epub' }).item?.id, 'second')
+  assert.equal(describe({ ...book, entryId: 'first' }).item?.id, 'first')
+  assert.equal(describe({ ...book, filename: '爱的艺术 (弗洛姆).epub' }).item?.id, 'art')
+})
+
+test('an ambiguous subtitle cannot silently associate a file with the first edition', () => {
+  const items = normalize([
+    { ...entry, id: 'edition-a', subtitle: '修订版' },
+    { ...entry, id: 'edition-b', subtitle: '修订版' },
+  ])
+  const book: PrivateBook = { id: 'file-id', filename: '一本书（修订版）.pdf', format: 'pdf', size: 1, blob: new Blob(), addedAt: '2026-11-18', entryId: null, trashed: false }
+  assert.equal(createBookCatalog(items).describe(book).item, undefined)
+})
+
+test('同名书优先显示独有的副标题，重复或缺失时用已知年份和原文件名区分', () => {
+  const items = normalize([
+    { ...entry, id: 'one', subtitle: '同一条导语', year: '2013' },
+    { ...entry, id: 'two', subtitle: '同一条导语', year: '2018' },
+    { ...entry, id: 'three', subtitle: '第二版', year: '2018' },
+    { ...entry, id: 'four' },
+    { ...entry, id: 'only', title: '另一本书', subtitle: '副标题' },
+  ])
+  const catalog = createBookCatalog(items)
+  const file: PrivateBook = { id: 'file', entryId: null, format: 'epub', filename: '本机副本.epub', size: 1, addedAt: '2026-11-19', trashed: false, blob: new Blob() }
+  const edition = (entryId: string) => catalog.describe({ ...file, entryId }).edition
+  assert.deepEqual(edition('one'), { label: '书目年份 2013', detail: file.filename })
+  assert.deepEqual(edition('two'), { label: file.filename, detail: file.filename })
+  assert.deepEqual(edition('three'), { label: '第二版', detail: '第二版' })
+  assert.deepEqual(edition('four'), { label: file.filename, detail: file.filename })
+  assert.equal(edition('only'), undefined)
+})
+
+test('opens the newest explicitly linked active copy before a filename match, independent of storage order', () => {
+  const catalog = createBookCatalog(normalize([entry, { ...entry, id: 'screen', kind: 'movie' }]))
+  const automatic: PrivateBook = { id: 'a', filename: '一本书.pdf', format: 'pdf', size: 1, blob: new Blob(), addedAt: '2026-11-18', entryId: null, trashed: false }
+  const older = { ...automatic, id: 'b', filename: 'scan.pdf', entryId: entry.id, addedAt: '2026-09-01' }
+  const newer = { ...older, id: 'c', addedAt: '2026-11-10' }
+  const choose = (...files: PrivateBook[]) => preferredCopy(files.map(catalog.describe), entry.id)?.id
+  assert.equal(choose(automatic, older, newer), newer.id)
+  assert.equal(choose(newer, older, automatic), newer.id)
+  assert.equal(choose({ ...newer, trashed: true }, older, automatic), older.id)
+  assert.equal(choose({ ...older, trashed: true }, automatic), automatic.id)
+  assert.equal(choose({ ...automatic, trashed: true }), undefined)
+  for (const id of ['missing-link', 'screen']) {
+    assert.equal(catalog.find(id), undefined)
+    assert.equal(choose({ ...automatic, entryId: id }), undefined)
+  }
+})
+test('private files and credentials cannot be included in public metadata', () => {
+  for (const field of ['file', 'blob', 'filename', 'downloadUrl', 'privateUrl', 'token']) assert.throws(() => normalize([{ ...entry, [field]: 'private' }]), /unexpected public field/)
+  for (const value of ['javascript:alert(1)', 'data:text/html,test', 'file:///C:/private.pdf', '//outside.example/file', 'https://name:example@outside.example/file', '/\\outside.example/file']) for (const field of ['cover', 'sourceUrl', 'reviewUrl']) assert.throws(() => normalize([{ ...entry, [field]: value }]), /invalid/)
+})
+test('identity, status, score and date errors stop the catalog instead of creating plausible facts', () => {
+  assert.throws(() => normalize([entry, entry]), /duplicate id/)
+  for (const change of [{ id: '../private' }, { kind: 'unknown' }, { status: 'unknown' }, { score: 11 }, { score: -1 }, { score: NaN }, { score: '8' }, { date: '2026-02-30' }, { date: '2026-13-01' }]) assert.throws(() => normalize([{ ...entry, ...change }]), /media\.json/)
+  assert.equal(normalize([{ ...entry, date: '2024-02-29', score: 0 }])[0].score, 0)
+})
+test('unmarked local materials remain truthful and their covers exist', () => {
+  const { items, examples } = validateCatalogs(root)
+  assert.ok(items.length >= 1)
+  assert.ok(items.every(item => item.status === 'unmarked' && item.score === undefined && !item.review))
+  assert.ok(items.every(item => !item.id.startsWith('example-')))
+  assert.ok(examples.every(item => item.id.startsWith('example-') && (!item.review || item.review.startsWith('示例'))))
+  assert.ok(items.filter(item => item.cover).length > 0)
+})
+test('combined type, status, topic, search and score ordering never leak other entries', () => {
+  const items = normalize([{ ...entry, id: 'book-1', title: '认知', creator: '作者甲', status: 'done', tags: ['心理学'], score: 9 }, { ...entry, id: 'book-2', title: '电影', kind: 'movie', status: 'done', tags: ['心理学'], score: 10 }, { ...entry, id: 'book-3', title: '成长', creator: '作者乙', status: 'wish', tags: ['自我成长'], score: 8 }])
+  assert.deepEqual(filterMedia(items, { kind: 'book', status: 'done', topic: '心理学', query: '作者甲', sort: 'score' }).map(item => item.id), ['book-1'])
+  assert.equal(filterMedia(items, { kind: 'all', status: 'all', topic: '', query: '', sort: 'score' })[0].id, 'book-2')
+  assert.equal(filterMedia(items, { kind: 'all', status: 'all', topic: '', query: '不存在', sort: 'curated' }).length, 0)
+})
+test('ebook signatures are checked before storage; wrong formats do not claim success', () => {
+  const bytes = (value: string) => new TextEncoder().encode(value).buffer
+  assert.equal(validateFileHeader('book.pdf', bytes('%PDF-1.7\n')), 'pdf')
+  assert.equal(validateFileHeader('book.epub', new Uint8Array([80, 75, 3, 4]).buffer), 'epub')
+  assert.throws(() => validateFileHeader('book.pdf', bytes('not a PDF')), /不符/)
+  assert.throws(() => validateFileHeader('book.mobi', bytes('not EPUB')), /MOBI/)
+})
+test('public directory refuses an ebook or an undeclared image and preserves it for inspection', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-assets-test-'))
+  t.after(() => { fs.unlinkSync(path.join(directory, 'private.epub')); fs.rmdirSync(directory) })
+  fs.writeFileSync(path.join(directory, 'private.epub'), 'test fixture')
+  assert.throws(() => validatePublicDirectory(directory, new Set()), /Unexpected public asset/)
+  assert.equal(fs.readFileSync(path.join(directory, 'private.epub'), 'utf8'), 'test fixture')
+})

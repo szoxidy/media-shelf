@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { normalizeEpubNavigation, openLocalEpub } from '../src/domain/epub-source.ts'
+import { noteLabel, notePosition, noteTarget } from '../src/domain/reader-notes.ts'
+
+test('note references resolve same-file, sibling and encoded cross-chapter targets inside the book', () => {
+  assert.deepEqual(noteTarget('#note63n', 'Text/chapter1.xhtml'), { path: 'Text/chapter1.xhtml', id: 'note63n' })
+  assert.deepEqual(noteTarget('../Text/part0054.xhtml#note_1', 'Text/chapter1.xhtml'), { path: 'Text/part0054.xhtml', id: 'note_1' })
+  assert.deepEqual(noteTarget('notes/%E6%B3%A8%E9%87%8A.xhtml#%E6%B3%A81', 'Text/chapter1.xhtml'), { path: 'Text/notes/注释.xhtml', id: '注1' })
+  assert.equal(noteTarget('https://example.com/#note1', 'chapter.xhtml'), null)
+  assert.equal(noteTarget('//example.com/#note1', 'chapter.xhtml'), null)
+  assert.equal(noteTarget('javascript:alert(1)#note1', 'chapter.xhtml'), null)
+  assert.equal(noteTarget('chapter2.xhtml', 'chapter.xhtml'), null)
+  assert.equal(noteTarget('#%invalid', 'chapter.xhtml'), null)
+})
+
+test('notes retain printed labels and use chapter-local ordinals for unnumbered image markers', () => {
+  assert.equal(noteLabel('', 1), '1')
+  assert.equal(noteLabel('注', 2), '2')
+  assert.equal(noteLabel('[2]', 1), '2')
+  assert.equal(noteLabel('①', 4), '1')
+  assert.equal(noteLabel('†', 4), '†')
+  assert.equal(noteLabel('注释', 4), '4')
+})
+
+test('notes fit above or below the reference and stay on narrow and short viewports', () => {
+  assert.deepEqual(notePosition({ left: 300, top: 220, bottom: 230 }, { width: 300, height: 160 }, { width: 320, height: 568 }), { left: 10, top: 240 })
+  assert.deepEqual(notePosition({ left: 300, top: 520, bottom: 530 }, { width: 300, height: 160 }, { width: 320, height: 568 }), { left: 10, top: 350 })
+  assert.deepEqual(notePosition({ left: -5, top: 130, bottom: 140 }, { width: 300, height: 230 }, { width: 320, height: 260 }), { left: 10, top: 10 })
+})
+
+const require = createRequire(import.meta.url)
+const epubRequire = createRequire(require.resolve('epubjs/package.json'))
+const JSZip = epubRequire('jszip')
+const ePub = require('epubjs').default
+
+test('EPUB-root navigation resolves nested chapters while retaining their fragments', () => {
+  const items = [{ id: 'part', label: 'Part', href: '/EPUB/Text/part.xhtml', subitems: [
+    { id: 'chapter', label: 'Chapter', href: 'EPUB/Text/chapter.xhtml#section-2' },
+  ] }]
+  const sections = new Set(['Text/part.xhtml', 'Text/chapter.xhtml'])
+  const actual = normalizeEpubNavigation(items, '/EPUB/', href => sections.has(href.split('#')[0]))
+  assert.equal(actual[0].href, 'Text/part.xhtml')
+  assert.equal(actual[0].subitems?.[0].href, 'Text/chapter.xhtml#section-2')
+  assert.equal(items[0].subitems[0].href, 'EPUB/Text/chapter.xhtml#section-2')
+})
+
+test('navigation keeps valid and unresolved targets instead of guessing similarly named sections', () => {
+  const items = [
+    { id: 'valid', label: 'Valid', href: 'EPUB/chapter.xhtml' },
+    { id: 'missing', label: 'Missing', href: 'EPUB/missing.xhtml' },
+    { id: 'different', label: 'Different', href: 'EPUB-extra/chapter.xhtml' },
+  ]
+  const sections = new Set(['EPUB/chapter.xhtml', 'chapter.xhtml'])
+  assert.deepEqual(normalizeEpubNavigation(items, '/EPUB/', href => sections.has(href)).map(item => item.href), items.map(item => item.href))
+})
+
+test('URI-encoded chapter names retain spaces, parentheses and section anchors', () => {
+  const filename = 'Luo Ji Xue Dao Lun (Di 15Ban )_split_002.html'
+  const items = [{ id: 'logic', label: 'Chapter 1', href: 'Luo%20Ji%20Xue%20Dao%20Lun%20%28Di%2015Ban%20%29_split_002.html#sigil_toc_id_1' }]
+  const actual = normalizeEpubNavigation(items, '/', href => href.split('#')[0] === filename)
+  assert.equal(actual[0].href, `${filename}#sigil_toc_id_1`)
+  assert.equal(normalizeEpubNavigation([{ id: 'invalid', label: 'Invalid', href: 'bad%name.html' }], '/', () => false)[0].href, 'bad%name.html')
+})
+
+test('a real in-memory EPUB opens without requesting its bytes as a URL', async t => {
+  // Only the browser URL helpers are needed to inspect the ZIP in this Node test.
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: { URL, decodeURIComponent } })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, 'window', previous); else Reflect.deleteProperty(globalThis, 'window') })
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip')
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package version="2.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test-ebook</dc:identifier><dc:title>Local EPUB regression fixture</dc:title><dc:language>en</dc:language></metadata><manifest><item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="ncx"><itemref idref="chapter"/></spine></package>')
+  zip.file('OEBPS/chapter.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One chapter</title></head><body><h1 id="first">Readable local book</h1></body></html>')
+  zip.file('OEBPS/toc.ncx', '<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="test-ebook"/></head><docTitle><text>Local EPUB regression fixture</text></docTitle><navMap><navPoint id="chapter" playOrder="1"><navLabel><text>One chapter</text></navLabel><content src="OEBPS/chapter.xhtml#first"/></navPoint></navMap></ncx>')
+  const bytes = await zip.generateAsync({ type: 'arraybuffer' })
+  let requests = 0
+  const book = ePub({ requestMethod: async () => { requests++; throw Error('Local EPUB attempted a network request') } })
+  try {
+    await openLocalEpub(book, new Blob([bytes], { type: 'application/epub+zip' }))
+    await book.opened
+    assert.equal((await book.loaded.metadata).title, 'Local EPUB regression fixture')
+    assert.equal((await book.loaded.navigation).toc[0].label, 'One chapter')
+    const navigation = (await book.loaded.navigation).toc
+    assert.equal(book.spine.get(navigation[0].href), null)
+    const normalized = normalizeEpubNavigation(navigation, book.path.resolve('.'), href => Boolean(book.spine.get(href)))
+    assert.equal(normalized[0].href, 'chapter.xhtml#first')
+    assert.ok(book.spine.get(normalized[0].href))
+    assert.equal(requests, 0)
+  } finally { book.destroy() }
+})

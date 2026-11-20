@@ -1,0 +1,1295 @@
+{
+  "items": [
+    {
+      "id": "book-c8b93ab51dd847",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "思考，快与慢",
+      "creator": "[美]丹尼尔·卡尼曼",
+      "summary": "重新审视直觉、判断与决策，以及我们对自身理性的理解。",
+      "publisher": "中信出版社",
+      "year": "2025",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-c8b93ab51dd847.webp",
+      "subtitle": "第二版"
+    },
+    {
+      "id": "book-e237e96e1d36bc",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "非暴力沟通",
+      "creator": "马歇尔•卢森堡",
+      "publisher": "华夏出版社",
+      "year": "2016",
+      "tags": [
+        "关系与沟通",
+        "自我成长"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-e237e96e1d36bc.webp",
+      "subtitle": "",
+      "summary": "把观察、感受、需要与请求放进沟通中，练习更清楚地表达和倾听。"
+    },
+    {
+      "id": "book-ec98f7dcc0bb97",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "自控力",
+      "creator": "【美】麦格尼格尔",
+      "publisher": "印刷工业出版社",
+      "year": "2018",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-ec98f7dcc0bb97.webp",
+      "subtitle": "认识意志力，练习与自己相处",
+      "summary": "从注意力、冲动与习惯入手，理解意志力如何影响日常选择。"
+    },
+    {
+      "id": "book-7831e0e347ab81",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "亲密关系",
+      "creator": "罗兰·米勒 / 王伟平 / 彭凯平",
+      "summary": "从相识与吸引，到沟通、冲突和依恋，系统理解人与人的亲密联系。",
+      "publisher": "人民邮电出版社",
+      "year": "2015",
+      "tags": [
+        "关系与沟通",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-7831e0e347ab81.webp",
+      "subtitle": "第 6 版"
+    },
+    {
+      "id": "book-cf73336a975fa0",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "被讨厌的勇气",
+      "tags": [
+        "自我成长",
+        "哲学"
+      ],
+      "metadataSource": "MOBI 文件名 / 内嵌封面；简介为本站导读整理",
+      "cover": "/covers/book-cf73336a975fa0.webp",
+      "subtitle": "",
+      "summary": "通过对话接近阿德勒心理学，讨论关系、自由与自己的生活。",
+      "creator": "岸见一郎 / 古贺史健"
+    },
+    {
+      "id": "book-f1344c216b9066",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "存在主义心理治疗",
+      "creator": "欧文·D·亚隆",
+      "publisher": "商务印书馆",
+      "year": "2015",
+      "tags": [
+        "心理治疗",
+        "哲学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-f1344c216b9066.webp",
+      "subtitle": "",
+      "summary": "把死亡、自由、孤独与意义这些存在议题带入心理治疗的讨论。"
+    },
+    {
+      "id": "book-8c8a83cd8f32c3",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "影响力",
+      "creator": "罗伯特•西奥迪尼",
+      "year": "2010",
+      "tags": [
+        "社会心理",
+        "关系与沟通"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-8c8a83cd8f32c3.webp",
+      "subtitle": "经典版",
+      "summary": "理解说服与顺从背后的心理机制，也练习识别日常生活中的影响。"
+    },
+    {
+      "id": "book-60bd59facee427",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "爱的艺术",
+      "creator": "〔美〕弗洛姆",
+      "publisher": "上海译文出版社",
+      "year": "2018",
+      "tags": [
+        "关系与沟通",
+        "哲学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-60bd59facee427.webp",
+      "subtitle": "",
+      "summary": "把爱作为一种需要理解与练习的能力，而不只是一种感受。"
+    },
+    {
+      "id": "book-5763c240bcc491",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "时间简史",
+      "creator": "史蒂芬·霍金",
+      "year": "2018",
+      "tags": [
+        "自然与科学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-5763c240bcc491.webp",
+      "subtitle": "插图版",
+      "summary": "从宇宙、时空到黑洞，接近现代物理对世界提出的问题。"
+    },
+    {
+      "id": "book-d2d2aea10bb2c6",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "命定",
+      "creator": "罗伯．萨波斯基 Robert M. Sapolsky",
+      "publisher": "远足文化事业股份有限公司 鹰出版",
+      "year": "2024",
+      "tags": [
+        "自然与科学",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-d2d2aea10bb2c6.webp",
+      "subtitle": "没有自由意志的科学",
+      "summary": "从生物学与环境的交织出发，追问行为、选择与自由意志。"
+    },
+    {
+      "id": "book-9291ffdafc565d",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "自卑与超越",
+      "creator": "阿尔弗雷德·阿德勒",
+      "publisher": "中国友谊出版公司",
+      "year": "2016",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-9291ffdafc565d.webp",
+      "subtitle": "完整全译本",
+      "summary": "从自卑、补偿与生活目标出发，理解个体如何面对自己的处境。"
+    },
+    {
+      "id": "book-4c4748f2a46c8e",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "逃避自由",
+      "creator": "艾里希•弗洛姆",
+      "year": "2024",
+      "tags": [
+        "社会心理",
+        "哲学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-4c4748f2a46c8e.webp",
+      "subtitle": "",
+      "summary": "追问人在获得自由之后，为何仍可能寻找依附并逃避独立。"
+    },
+    {
+      "id": "book-a315667d8d07c4",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "“错误”的行为",
+      "creator": "[美]理查德·泰勒",
+      "publisher": "中信出版社",
+      "year": "2018",
+      "tags": [
+        "认知与决策",
+        "经济学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-a315667d8d07c4.webp",
+      "subtitle": "行为经济学的形成",
+      "summary": "当真实的人做出选择，经济学中的理性假设会遇到什么挑战？"
+    },
+    {
+      "id": "book-7900673ffd69b8",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "不确定状况下的判断",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "metadataSource": "PDF 元数据 / 首页；简介为本站导读整理",
+      "cover": "/covers/book-7900673ffd69b8.webp",
+      "subtitle": "启发式和偏差",
+      "summary": "我们如何在信息不完整时做判断，又会被哪些直觉与偏差影响。"
+    },
+    {
+      "id": "book-f05c78365cf6c6",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "乌合之众",
+      "creator": "古斯塔夫•勒庞",
+      "publisher": "陈芮",
+      "year": "2018",
+      "tags": [
+        "社会心理",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-f05c78365cf6c6.webp",
+      "subtitle": "作家榜经典",
+      "summary": "个体走进群体之后，情绪、信念与判断会发生怎样的变化。"
+    },
+    {
+      "id": "book-fa764b61a371ce",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "人性的弱点",
+      "creator": "卡耐基",
+      "summary": "围绕倾听、理解与人际交往，讨论日常关系中的相处方式。",
+      "publisher": "内蒙古大学出版社",
+      "year": "2013",
+      "tags": [
+        "关系与沟通",
+        "自我成长"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-fa764b61a371ce.webp",
+      "subtitle": ""
+    },
+    {
+      "id": "book-3e2782bb54cc9c",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "决策与判断",
+      "creator": "[美]斯科特·普劳斯",
+      "publisher": "人民邮电出版社",
+      "year": "2017",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-3e2782bb54cc9c.webp",
+      "subtitle": "",
+      "summary": "借助实验与日常情境，认识判断、选择和风险认知中的规律。"
+    },
+    {
+      "id": "book-d7afa47514b749",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "动物本能",
+      "creator": "罗伯特·萨波斯基",
+      "publisher": "浙江教育出版社",
+      "year": "2023",
+      "tags": [
+        "自然与科学",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-d7afa47514b749.webp",
+      "subtitle": "透过生物学看我们是谁",
+      "summary": "从灵长类动物与神经生物学出发，观察人类行为的生物学线索。"
+    },
+    {
+      "id": "book-f40e7838fc1eb1",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "地理 · 七年级上册",
+      "tags": [
+        "自然与科学"
+      ],
+      "metadataSource": "PDF 元数据 / 首页；简介为本站导读整理",
+      "cover": "/covers/book-f40e7838fc1eb1.webp",
+      "subtitle": "义务教育教科书",
+      "summary": "从地球与地图开始，重新认识我们生活的世界。"
+    },
+    {
+      "id": "book-5d02da4f05420a",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "塞利格曼幸福启示录",
+      "creator": "马丁·塞利格曼",
+      "publisher": "浙江教育出版社",
+      "year": "2020",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-5d02da4f05420a.webp",
+      "subtitle": "套装 6 册",
+      "summary": "围绕积极心理学、幸福与个人成长的一组作品。"
+    },
+    {
+      "id": "book-77e9baacaf5a56",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "少有人走的路",
+      "creator": "斯科特·派克",
+      "publisher": "中國商業出版社",
+      "year": "2013",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-77e9baacaf5a56.webp",
+      "subtitle": "心智成熟的旅程 · 第 1 册",
+      "summary": "面对生活的困难，讨论自律、爱与心智成熟。"
+    },
+    {
+      "id": "book-570b644ef786d0",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "心理学导论",
+      "creator": "戴维·迈尔斯(David Myers)",
+      "year": "2019",
+      "tags": [
+        "心理学",
+        "社会心理"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-570b644ef786d0.webp",
+      "subtitle": "人格、社会与异常心理学 · 下册 · 第 9 版",
+      "summary": "以人格、社会和异常心理学为线索，建立理解心理现象的基础。"
+    },
+    {
+      "id": "book-90a3a2db9f58d5",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "态度改变与社会影响",
+      "creator": "菲利普·津巴多 / 迈克尔·利佩",
+      "publisher": "人民邮电出版社",
+      "year": "2007",
+      "tags": [
+        "社会心理",
+        "关系与沟通"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-90a3a2db9f58d5.webp",
+      "subtitle": "",
+      "summary": "从社会心理学的视角，探讨态度如何形成、改变并影响行为。"
+    },
+    {
+      "id": "book-b375cd8da081cc",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "投资最重要的事",
+      "creator": "[美]霍华德·马克斯",
+      "publisher": "中信出版集团",
+      "year": "2018",
+      "tags": [
+        "经济学",
+        "认知与决策"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-b375cd8da081cc.webp",
+      "subtitle": "全新升级版",
+      "summary": "围绕风险、周期与投资判断，讨论投资中需要反复思考的问题。"
+    },
+    {
+      "id": "book-69bd7d4ef44be9",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "改变心理学的 40 项研究",
+      "creator": "（美）罗杰·R·霍克",
+      "publisher": "中国人民大学出版社",
+      "year": "2015",
+      "tags": [
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-69bd7d4ef44be9.webp",
+      "subtitle": "",
+      "summary": "沿着重要心理学研究，认识实验如何改变我们对行为与心智的理解。"
+    },
+    {
+      "id": "book-e2cbb78030663a",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "煤气灯效应",
+      "creator": "[美]罗宾·斯特恩",
+      "publisher": "中信出版社",
+      "year": "2020",
+      "tags": [
+        "关系与沟通",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-e2cbb78030663a.webp",
+      "subtitle": "",
+      "summary": "识别关系中让人反复怀疑自身感受和判断的情感操控。"
+    },
+    {
+      "id": "book-4c42270613c2b5",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "红书",
+      "creator": "（瑞士）荣格（C.G.Jung）",
+      "publisher": "北京华章图文信息有限公司",
+      "year": "2016",
+      "tags": [
+        "心理学",
+        "哲学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-4c42270613c2b5.webp",
+      "subtitle": "",
+      "summary": "走近荣格的内在探索，阅读象征、想象与自我经验。"
+    },
+    {
+      "id": "book-4c211f3b600c46",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "给心理治疗师的礼物",
+      "tags": [
+        "心理治疗",
+        "关系与沟通"
+      ],
+      "metadataSource": "PDF 元数据 / 首页；简介为本站导读整理",
+      "cover": "/covers/book-4c211f3b600c46.webp",
+      "subtitle": "给新一代治疗师及其病人的公开信",
+      "summary": "以一封封面向治疗师与来访者的公开信，讨论治疗关系与实践。",
+      "creator": "欧文·亚隆"
+    },
+    {
+      "id": "book-294100e6efa011",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "行为",
+      "creator": "罗伯．萨波斯基（Robert M. Sapolsky）",
+      "year": "2019",
+      "tags": [
+        "自然与科学",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-294100e6efa011.webp",
+      "subtitle": "暴力、竞争、利他，人类行为背后的生物学",
+      "summary": "将神经、激素、成长与文化放在一起，理解人为什么会这样行动。"
+    },
+    {
+      "id": "book-220fd339bd4c99",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "认知行为疗法入门",
+      "creator": "郭召良",
+      "publisher": "人民邮电出版社",
+      "year": "2020",
+      "tags": [
+        "心理治疗",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-220fd339bd4c99.webp",
+      "subtitle": "",
+      "summary": "建立认知、情绪与行为之间的联系，认识认知行为疗法的基本方法。"
+    },
+    {
+      "id": "book-f7ff1d2b978a5a",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "认知觉醒与大脑训练",
+      "creator": "粥左罗 / 葛西纪明 / 李善友 / 周岭 / 吉姆•奎克 / 周国元",
+      "publisher": "www.huibooks.com",
+      "year": "2020",
+      "tags": [
+        "自我成长",
+        "认知与决策"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-f7ff1d2b978a5a.webp",
+      "subtitle": "人邮个人成长系列 · 套装 8 册",
+      "summary": "围绕认知、记忆、思维模型与实践方法的一组个人成长读物。"
+    },
+    {
+      "id": "book-62e9652d2a0fe2",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "思考，快与慢",
+      "creator": "丹尼尔•卡尼曼",
+      "publisher": "CTCCN",
+      "year": "2012",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-62e9652d2a0fe2.webp",
+      "subtitle": "",
+      "summary": "从快速直觉与缓慢思考出发，认识人类判断中的偏差与局限。"
+    },
+    {
+      "id": "book-e830baa4919a9f",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "自控力",
+      "creator": "凯利•麦格尼格尔(Kelly McGonigal)",
+      "year": "2013",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-e830baa4919a9f.webp",
+      "subtitle": "认识意志力，练习与自己相处",
+      "summary": "从注意力、冲动与习惯入手，理解意志力如何影响日常选择。"
+    },
+    {
+      "id": "book-d9012b98af31e2",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "少有人走的路",
+      "creator": "斯科特·派克",
+      "year": "0101",
+      "tags": [
+        "自我成长",
+        "心理学"
+      ],
+      "metadataSource": "电子书内嵌元数据；简介为本站导读整理",
+      "cover": "/covers/book-d9012b98af31e2.webp",
+      "subtitle": "1—8 册合集",
+      "summary": "围绕自我理解、关系与成长的系列读物。"
+    },
+    {
+      "id": "book-eb1dbb34141ab2",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "认知心理学",
+      "subtitle": "认知科学与你的生活 · 原书第 5 版",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "creator": "[美]凯瑟琳·加洛蒂",
+      "summary": "从知觉、记忆与语言，到推理和决策，系统认识人类心智的运作。",
+      "sourceUrl": "https://weread.qq.com/web/reader/77a32d60813ab987fg010f1a",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-eb1dbb34141ab2.webp"
+    },
+    {
+      "id": "book-cb9d27bb826c97",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "奥德赛·荷马史诗",
+      "tags": [
+        "文学"
+      ],
+      "creator": "传说中的大熊",
+      "summary": "围绕荷马史诗和电影改编背景，梳理奥德修斯的冒险与归乡。",
+      "sourceUrl": "https://weread.qq.com/web/reader/dc332d30813abbe06g01013f",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "subtitle": "一分钟读懂诺兰电影背后",
+      "cover": "/covers/book-cb9d27bb826c97.webp"
+    },
+    {
+      "id": "book-70a41daabf7845",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "亲密关系",
+      "subtitle": "第 8 版",
+      "tags": [
+        "关系与沟通",
+        "心理学"
+      ],
+      "creator": "[美]罗兰·米勒",
+      "summary": "从吸引、沟通与冲突出发，理解亲密关系如何建立和维系。",
+      "sourceUrl": "https://weread.qq.com/web/reader/16832420813ab90f3g019f92",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-70a41daabf7845.webp"
+    },
+    {
+      "id": "book-c72a78912cbe4f",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "社会心理学",
+      "subtitle": "第 8 版",
+      "tags": [
+        "关系与沟通",
+        "心理学"
+      ],
+      "creator": "[美]戴维·迈尔斯",
+      "summary": "把社会情境、群体与人际互动放在一起，观察个体的思考和行为。",
+      "sourceUrl": "https://weread.qq.com/web/reader/8f532bd07278850c8f51770",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-c72a78912cbe4f.webp"
+    },
+    {
+      "id": "book-3ccbda73a9772e",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "人类简史",
+      "subtitle": "从动物到上帝",
+      "tags": [
+        "自然与科学",
+        "历史"
+      ],
+      "creator": "尤瓦尔·赫拉利",
+      "summary": "沿着认知、农业与科学革命，回看人类社会如何一步步形成。",
+      "sourceUrl": "https://weread.qq.com/web/reader/d4a322a05d0f04d4a01f0d6",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-3ccbda73a9772e.webp"
+    },
+    {
+      "id": "book-20dd9f3c74a60e",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "逻辑学",
+      "subtitle": "下卷",
+      "tags": [
+        "哲学"
+      ],
+      "creator": "黑格尔",
+      "summary": "以概念、判断与推理为线索，进入黑格尔的逻辑学体系。",
+      "sourceUrl": "https://weread.qq.com/web/bookDetail/962327b072051c1d962d3b6",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-20dd9f3c74a60e.webp"
+    },
+    {
+      "id": "book-7ccaadc47ca376",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "穷查理宝典",
+      "tags": [
+        "认知与决策",
+        "投资"
+      ],
+      "creator": "彼得·考夫曼",
+      "summary": "收录查理·芒格的演讲与思想，讨论学习、判断和投资的关系。",
+      "sourceUrl": "https://weread.qq.com/web/reader/2e0320e05cc92c2e0796c5a",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "subtitle": "查理·芒格智慧箴言录 · 全新增订本",
+      "cover": "/covers/book-7ccaadc47ca376.webp"
+    },
+    {
+      "id": "book-41f65230b29a70",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "孤独的力量",
+      "subtitle": "内心才是一切的答案",
+      "tags": [
+        "自我成长"
+      ],
+      "creator": "尼采等",
+      "summary": "通过独处与自我观察，重新审视个人的内在力量。",
+      "sourceUrl": "https://weread.qq.com/web/reader/c93329a071bfa32ec932b80",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-41f65230b29a70.webp"
+    },
+    {
+      "id": "book-c3b25f3f11be1d",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "回避型依恋",
+      "tags": [
+        "关系与沟通",
+        "心理学"
+      ],
+      "creator": "[日]冈田尊司",
+      "summary": "理解回避型依恋的行为与心理，学习识别亲密关系中的退缩。",
+      "sourceUrl": "https://weread.qq.com/web/reader/88332a30813abaefag010a5b",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-c3b25f3f11be1d.webp"
+    },
+    {
+      "id": "book-0bf62bee7ec561",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "复利效应",
+      "tags": [
+        "自我成长"
+      ],
+      "creator": "[美]达伦·哈迪",
+      "summary": "从日常的小选择与持续行动出发，讨论长期积累带来的变化。",
+      "sourceUrl": "https://weread.qq.com/web/reader/a5b32240813aba723g019736",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-0bf62bee7ec561.webp"
+    },
+    {
+      "id": "book-e8a434479c0305",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "一读就上瘾的心理学",
+      "tags": [
+        "心理学"
+      ],
+      "creator": "有书",
+      "summary": "用生活案例切入常见心理现象，连接人际关系与自我认识。",
+      "sourceUrl": "https://weread.qq.com/web/reader/3c732600813ab8271g013679",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-e8a434479c0305.webp"
+    },
+    {
+      "id": "book-00b0fbba63a8c3",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "第一性原理",
+      "subtitle": "21 堂科学通识课",
+      "tags": [
+        "自然与科学",
+        "认知与决策"
+      ],
+      "creator": "[英]马库斯·乔恩",
+      "summary": "从跨学科的基本概念出发，练习拆解问题与独立思考。",
+      "sourceUrl": "https://weread.qq.com/web/reader/a1c32030813ab96d8g0171b2",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-00b0fbba63a8c3.webp"
+    },
+    {
+      "id": "book-70a4979746e098",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "史蒂夫·乔布斯传",
+      "subtitle": "修订版",
+      "tags": [
+        "传记"
+      ],
+      "creator": "沃尔特·艾萨克森",
+      "summary": "沿着乔布斯的人生经历，回看苹果产品、团队与个人选择。",
+      "sourceUrl": "https://weread.qq.com/web/reader/a5132d4059b34aa51b14735",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-70a4979746e098.webp"
+    },
+    {
+      "id": "book-adacac218825bd",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "《资本论》的读法",
+      "tags": [
+        "哲学",
+        "经济"
+      ],
+      "creator": "杨照",
+      "summary": "围绕《资本论》的阅读路径，梳理资本、劳动与现代社会。",
+      "sourceUrl": "https://weread.qq.com/web/reader/00832e60813ab77a2g0108d5",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-adacac218825bd.webp"
+    },
+    {
+      "id": "book-09694931002498",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "哈佛教授讲述的 300 个心理学故事",
+      "tags": [
+        "心理学"
+      ],
+      "creator": "牧之 苏陌",
+      "summary": "用短篇心理故事呈现情绪、习惯与日常行为中的心理现象。",
+      "sourceUrl": "https://weread.qq.com/web/reader/93c32fa054c80593ced4399",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-09694931002498.webp"
+    },
+    {
+      "id": "book-95f38dbe72bced",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "罪与罚",
+      "tags": [
+        "文学"
+      ],
+      "creator": "[俄]陀思妥耶夫斯基",
+      "summary": "一次犯罪与惩罚的过程，展开对良知、痛苦和救赎的追问。",
+      "sourceUrl": "https://weread.qq.com/web/reader/cb73280072505174cb7179d",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-95f38dbe72bced.webp"
+    },
+    {
+      "id": "book-ce619cd9827d75",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "墨菲定律",
+      "subtitle": "每天学点心理学",
+      "tags": [
+        "心理学"
+      ],
+      "creator": "夏林",
+      "summary": "以常见心理效应和生活案例，观察日常判断中的盲点。",
+      "sourceUrl": "https://weread.qq.com/web/reader/d1432430718dafa7d14f17a",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-ce619cd9827d75.webp"
+    },
+    {
+      "id": "book-c749f9f6e1ac7f",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "逻辑学导论",
+      "subtitle": "第 15 版",
+      "tags": [
+        "哲学",
+        "认知与决策"
+      ],
+      "creator": "欧文·M.柯匹 卡尔·科恩 维克多·罗迪奇",
+      "summary": "从论证、谬误与演绎推理出发，系统练习清晰表达和判断。",
+      "sourceUrl": "https://weread.qq.com/web/reader/f9f32f80813ab7980g016bfa",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-c749f9f6e1ac7f.webp"
+    },
+    {
+      "id": "book-25a80d40406557",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "墨菲定律",
+      "subtitle": "世界上最有趣最有用的定律",
+      "tags": [
+        "心理学"
+      ],
+      "creator": "李原",
+      "summary": "汇集生活与工作中的定律和效应，帮助辨认常见的思考模式。",
+      "sourceUrl": "https://weread.qq.com/web/reader/c1032ef05ce885c1091f4b7",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-25a80d40406557.webp"
+    },
+    {
+      "id": "book-633e9d235473b6",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "情商",
+      "subtitle": "为什么情商比智商更重要",
+      "tags": [
+        "心理学",
+        "关系与沟通"
+      ],
+      "creator": "丹尼尔·戈尔曼",
+      "summary": "从情绪识别、自我管理与人际互动，讨论情商在生活中的作用。",
+      "sourceUrl": "https://weread.qq.com/web/reader/69632d20597c6d6963b501b",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-633e9d235473b6.webp"
+    },
+    {
+      "id": "book-6063f233ed6826",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "这才是心理学",
+      "subtitle": "第 11 版",
+      "tags": [
+        "心理学",
+        "自然与科学"
+      ],
+      "creator": "基思·斯坦诺维奇　著",
+      "summary": "厘清心理学的研究方法，练习区分科学证据与流行误解。",
+      "sourceUrl": "https://weread.qq.com/web/reader/be232300813ab6c03g015645",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-6063f233ed6826.webp"
+    },
+    {
+      "id": "book-d83ec4425454ca",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "可能性的艺术",
+      "subtitle": "比较政治学 30 讲",
+      "tags": [
+        "政治学"
+      ],
+      "creator": "刘瑜",
+      "summary": "通过比较不同国家的政治经验，理解制度与选择的多样性。",
+      "sourceUrl": "https://weread.qq.com/web/reader/9ea325a0813ab6d00g01640c",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-d83ec4425454ca.webp"
+    },
+    {
+      "id": "book-d52fcc306d62ee",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "幸福的方法 2",
+      "subtitle": "幸福的最小距离",
+      "tags": [
+        "心理学",
+        "自我成长"
+      ],
+      "creator": "泰勒·本-沙哈尔",
+      "summary": "把幸福拆成具体的日常选择，练习缩短期待与生活之间的距离。",
+      "sourceUrl": "https://weread.qq.com/web/reader/ffe32e6071e0eba7ffe1503",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-d52fcc306d62ee.webp"
+    },
+    {
+      "id": "book-be96f454ab7ab3",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "查拉图斯特拉如是说",
+      "subtitle": "果麦经典",
+      "tags": [
+        "哲学"
+      ],
+      "creator": "尼采",
+      "summary": "以寓言与诗性语言，展开对价值、自我超越和人生的追问。",
+      "sourceUrl": "https://weread.qq.com/web/reader/d5632b5071a6840bd56401b",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-be96f454ab7ab3.webp"
+    },
+    {
+      "id": "book-751fa3d775afbf",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "幸福的要素",
+      "tags": [
+        "心理学",
+        "自我成长"
+      ],
+      "creator": "泰勒·本·沙哈尔",
+      "summary": "通过内在经验与日常实践，讨论构成幸福感的不同条件。",
+      "sourceUrl": "https://weread.qq.com/web/reader/14132580813ab726cg018864",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-751fa3d775afbf.webp"
+    },
+    {
+      "id": "book-ead2aeacd5a602",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "幸福的方法",
+      "tags": [
+        "心理学",
+        "自我成长"
+      ],
+      "creator": "泰勒·本-沙哈尔",
+      "summary": "把幸福作为可以练习的能力，连接意义、快乐与个人目标。",
+      "sourceUrl": "https://weread.qq.com/web/reader/e52321a05b491de52ec3a43",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-ead2aeacd5a602.webp"
+    },
+    {
+      "id": "book-ed2efb5b6f39e3",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "心理学",
+      "subtitle": "第 9 版",
+      "tags": [
+        "心理学"
+      ],
+      "creator": "戴维·迈尔斯",
+      "summary": "从基础研究到生活应用，系统认识心理学的主要问题与方法。",
+      "sourceUrl": "https://www.beijingbookstore.com/DispOne.php?itemid=9787115338914",
+      "metadataSource": "用户书架截图 / ISBN 9787115338914 公开书目；封面为同版商品图",
+      "cover": "/covers/book-ed2efb5b6f39e3.webp",
+      "publisher": "人民邮电出版社",
+      "year": "2013"
+    },
+    {
+      "id": "book-592e71f2658fa8",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "超级沟通者",
+      "tags": [
+        "关系与沟通"
+      ],
+      "creator": "[美]查尔斯·都希格",
+      "summary": "辨认对话中的需要与情绪，练习与不同的人建立理解。",
+      "sourceUrl": "https://weread.qq.com/web/reader/65632ab0813ab9992g0180d2",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-592e71f2658fa8.webp"
+    },
+    {
+      "id": "book-42f25c5d7bca61",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "认知觉醒",
+      "subtitle": "开启自我改变的原动力",
+      "tags": [
+        "认知与决策",
+        "自我成长"
+      ],
+      "creator": "周岭",
+      "summary": "从注意力、学习与行动入手，讨论认知改变如何落到日常。",
+      "sourceUrl": "https://weread.qq.com/web/reader/6a732ce07201202c6a7b30a",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-42f25c5d7bca61.webp"
+    },
+    {
+      "id": "book-646d64b53dcf8c",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "影响力",
+      "subtitle": "全新升级版",
+      "tags": [
+        "认知与决策",
+        "心理学"
+      ],
+      "creator": "罗伯特·西奥迪尼",
+      "summary": "通过说服与社会影响的机制，识别日常选择受到的无形推动。",
+      "sourceUrl": "https://weread.qq.com/web/reader/9ad32d40727950039add092",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-646d64b53dcf8c.webp"
+    },
+    {
+      "id": "book-9b49cd1f3df400",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Vue.js 设计与实现",
+      "tags": [
+        "编程"
+      ],
+      "creator": "霍春阳　著",
+      "summary": "从响应式、渲染器与编译器出发，理解 Vue.js 的设计取舍。",
+      "sourceUrl": "https://weread.qq.com/web/reader/c5c32170813ab7177g0181ae",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-9b49cd1f3df400.webp"
+    },
+    {
+      "id": "book-e38eb0f46f19f9",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "活着",
+      "tags": [
+        "文学"
+      ],
+      "creator": "余华",
+      "summary": "跟随福贵的人生遭际，理解普通人在苦难与亲情中的坚持。",
+      "sourceUrl": "https://weread.qq.com/web/reader/33332bf05cbba0333b1efb4",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-e38eb0f46f19f9.webp"
+    },
+    {
+      "id": "book-3ee952a75bf53f",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "美食的奇妙冷知识",
+      "tags": [
+        "自然与科学"
+      ],
+      "creator": "我是不白吃",
+      "summary": "用漫画和食物中的小问题，打开日常饮食背后的知识。",
+      "sourceUrl": "https://weread.qq.com/web/reader/78d32f70813ab8225g01896d",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-3ee952a75bf53f.webp"
+    },
+    {
+      "id": "book-9af860357909f9",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "十万个为什么",
+      "subtitle": "全集",
+      "tags": [
+        "自然与科学"
+      ],
+      "creator": "方洲",
+      "summary": "围绕自然、科学与生活中的问题，展开适合入门的知识探索。",
+      "sourceUrl": "https://weread.qq.com/web/reader/45b3278057bb4a45bbd2e61",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-9af860357909f9.webp"
+    },
+    {
+      "id": "book-1c829fafc615ba",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "云边有个小卖部",
+      "tags": [
+        "文学"
+      ],
+      "creator": "张嘉佳",
+      "summary": "在云边镇的日常与离别里，讲述亲情、成长和人与人的牵挂。",
+      "sourceUrl": "https://weread.qq.com/web/reader/bab32a3071628416babd854",
+      "metadataSource": "用户书架截图 / 微信读书公开书目；简介为本站导读整理",
+      "cover": "/covers/book-1c829fafc615ba.webp"
+    },
+    {
+      "id": "book-6d85497d7ea60e",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "DeepSeek-R1",
+      "subtitle": "Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+      "creator": "DeepSeek-AI",
+      "year": "2025",
+      "tags": [
+        "人工智能",
+        "论文"
+      ],
+      "summary": "介绍以强化学习提升大语言模型推理能力的训练方法与实验。",
+      "sourceUrl": "https://arxiv.org/abs/2501.12948",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-6d85497d7ea60e.webp"
+    },
+    {
+      "id": "book-706defb1d33b63",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Hello 算法",
+      "subtitle": "C 语言版 · Release 1.0.0",
+      "creator": "靳宇栋",
+      "year": "2024",
+      "tags": [
+        "编程"
+      ],
+      "summary": "用图解和 C 语言代码，学习数据结构、复杂度与常见算法。",
+      "sourceUrl": "https://www.hello-algo.com/",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-706defb1d33b63.webp"
+    },
+    {
+      "id": "book-aa3fea322f6119",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Hello 算法",
+      "subtitle": "C++ 语言版 · Release 1.0.0b5",
+      "creator": "靳宇栋",
+      "year": "2023",
+      "tags": [
+        "编程"
+      ],
+      "summary": "结合 C++ 代码与图解，逐步建立数据结构和算法的基础。",
+      "sourceUrl": "https://www.hello-algo.com/",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-aa3fea322f6119.webp"
+    },
+    {
+      "id": "book-f4991b1cfbd687",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Hello 算法",
+      "subtitle": "JavaScript 语言版 · Release 1.0.0b5",
+      "creator": "靳宇栋",
+      "year": "2023",
+      "tags": [
+        "编程"
+      ],
+      "summary": "以 JavaScript 示例学习数据结构、复杂度分析与算法实现。",
+      "sourceUrl": "https://www.hello-algo.com/",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-f4991b1cfbd687.webp"
+    },
+    {
+      "id": "book-e9107ce7d075f2",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Hello 算法",
+      "subtitle": "Python 语言版 · Release 1.0.0b5",
+      "creator": "靳宇栋",
+      "year": "2023",
+      "tags": [
+        "编程"
+      ],
+      "summary": "以 Python 代码和图解，逐步探索常见数据结构与算法。",
+      "sourceUrl": "https://www.hello-algo.com/",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-e9107ce7d075f2.webp"
+    },
+    {
+      "id": "book-d72e2ed2860841",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "Introduction to Algorithms",
+      "subtitle": "Third Edition",
+      "creator": "Thomas H. Cormen / Charles E. Leiserson / Ronald L. Rivest / Clifford Stein",
+      "tags": [
+        "编程"
+      ],
+      "summary": "系统讨论算法设计、正确性证明、复杂度与常见数据结构。",
+      "metadataSource": "用户提供 PDF / MIT Press 第三版公开书目；简介为本站导读整理",
+      "cover": "/covers/book-d72e2ed2860841.webp",
+      "sourceUrl": "https://mitpress.mit.edu/9780262033848/introduction-to-algorithms/",
+      "publisher": "The MIT Press",
+      "year": "2009"
+    },
+    {
+      "id": "book-b56e958ba311f7",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "底层逻辑",
+      "subtitle": "看清这个世界的底牌",
+      "creator": "刘润",
+      "publisher": "机械工业出版社",
+      "year": "2021",
+      "tags": [
+        "认知与决策"
+      ],
+      "summary": "从思考、沟通与决策出发，辨认复杂问题背后反复出现的规律。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-b56e958ba311f7.webp"
+    },
+    {
+      "id": "book-458b70d06f1899",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "情绪的解析",
+      "creator": "保罗·艾克曼",
+      "tags": [
+        "心理学",
+        "关系与沟通"
+      ],
+      "summary": "从情绪与面部表情出发，理解感受如何产生、表达和被识别。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-458b70d06f1899.webp"
+    },
+    {
+      "id": "book-52b20e4a6ca20f",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "算法导论",
+      "subtitle": "第 3 版 · 中文版",
+      "creator": "Thomas H. Cormen / Charles E. Leiserson / Ronald L. Rivest / Clifford Stein",
+      "tags": [
+        "编程"
+      ],
+      "summary": "系统介绍算法分析、数据结构、图算法与计算问题的设计方法。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-52b20e4a6ca20f.webp"
+    },
+    {
+      "id": "book-01d68707ffd342",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "说谎",
+      "subtitle": "揭穿商业、政治与婚姻中的骗局",
+      "creator": "保罗·艾克曼",
+      "tags": [
+        "心理学",
+        "关系与沟通"
+      ],
+      "summary": "讨论欺骗行为、情绪线索，以及识别谎言时容易出现的误判。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-01d68707ffd342.webp"
+    },
+    {
+      "id": "book-8e5415597ac514",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "进化心理学",
+      "subtitle": "心理的新科学 · 第 4 版",
+      "creator": "戴维·巴斯",
+      "tags": [
+        "心理学",
+        "自然与科学"
+      ],
+      "summary": "以进化的视角讨论人类的心理机制、适应问题与行为。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-8e5415597ac514.webp"
+    },
+    {
+      "id": "book-bbf047618d58bf",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "宁波甬江大桥的大挠度非线性计算问题",
+      "creator": "钱伟长",
+      "year": "2002",
+      "tags": [
+        "自然与科学",
+        "数学",
+        "论文"
+      ],
+      "summary": "研究大桥的大挠度非线性计算，提出非线性方程的迭代近似方法。",
+      "metadataSource": "用户提供 PDF / 首页与书内信息；简介为本站导读整理",
+      "cover": "/covers/book-bbf047618d58bf.webp"
+    },
+    {
+      "id": "book-fbed6e07ed90bb",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "十万个为什么大全集",
+      "creator": "易洲",
+      "publisher": "中国华侨出版社",
+      "year": "2011",
+      "tags": [
+        "自然与科学",
+        "科普"
+      ],
+      "cover": "/covers/book-fbed6e07ed90bb.webp",
+      "metadataSource": "用户提供的电子书内嵌元数据"
+    }
+  ]
+}

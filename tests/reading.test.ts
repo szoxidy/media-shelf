@@ -1,0 +1,90 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ReadingClock, localDay, splitReadingInterval, readingDuration, summarizeReading } from '../src/domain/reading.ts'
+import { adjacentPdfPage, normalizePdfPage, usesDoublePage } from '../src/domain/reader-layout.ts'
+import { WheelPagination } from '../src/domain/reader-gestures.ts'
+
+test('阅读统计按原文件和日期累计，文件移出后历史仍计入总时长', () => {
+  const records = [
+    { id: '1', day: '2026-11-16', bookId: 'old-file', milliseconds: 23_000, updatedAt: 42 },
+    { id: '2', day: '2026-11-17', bookId: 'new-file', milliseconds: 5_000, updatedAt: 53 },
+    { id: '3', day: '2026-11-17', bookId: 'old-file', milliseconds: 12_000, updatedAt: 45 },
+  ]
+  const summary = summarizeReading(records)
+  assert.equal(summary.milliseconds, 40_000)
+  assert.deepEqual(summary.byDay.get('2026-11-17'), { milliseconds: 17_000, records: records.slice(1) })
+  assert.deepEqual(summary.byBook.get('old-file'), { milliseconds: 35_000, lastRead: 45 })
+  assert.equal(summary.byBook.size, 2)
+})
+
+test('reading time retains seconds and carries minutes, hours and days exactly', () => {
+  assert.equal(readingDuration(1000), '0 分 1 秒')
+  assert.equal(readingDuration(68_000), '1 分 08 秒')
+  assert.equal(readingDuration(7_196_000), '1 小时 59 分 56 秒')
+  assert.equal(readingDuration(86_400_000), '1 天 00 小时 00 分 00 秒')
+  assert.equal(readingDuration(176_461_000), '2 天 01 小时 01 分 01 秒')
+})
+
+test('trackpad movement turns once and its momentum does not run through pages', () => {
+  const wheel = new WheelPagination()
+  assert.equal(wheel.push(10, 0), null)
+  assert.equal(wheel.push(20, 30), null)
+  assert.equal(wheel.push(24, 60), 'next')
+  for (let now = 80; now <= 600; now += 20) assert.equal(wheel.push(6, now), null)
+  assert.equal(wheel.push(100, 1000), 'next')
+  assert.equal(wheel.push(-100, 1400), 'prev')
+})
+
+test('spreads respect available reading width, explicit preference and scrolling', () => {
+  assert.equal(usesDoublePage('auto', 1440, 'paginated'), true)
+  assert.equal(usesDoublePage('auto', 820, 'paginated'), false)
+  assert.equal(usesDoublePage('double', 820, 'paginated'), true)
+  assert.equal(usesDoublePage('double', 390, 'paginated'), false)
+  assert.equal(usesDoublePage('single', 1600, 'paginated'), false)
+  assert.equal(usesDoublePage('double', 1440, 'scrolled-doc'), false)
+})
+
+test('PDF spread turns preserve page order and the final unpaired page', () => {
+  assert.equal(adjacentPdfPage(1, 5, true, 'next'), 3)
+  assert.equal(adjacentPdfPage(3, 5, true, 'next'), 5)
+  assert.equal(adjacentPdfPage(5, 5, true, 'next'), 5)
+  assert.equal(adjacentPdfPage(3, 5, true, 'prev'), 1)
+  assert.equal(adjacentPdfPage(1, 5, true, 'prev'), 1)
+  assert.equal(adjacentPdfPage(2, 5, false, 'next'), 3)
+})
+
+test('PDF 续读与手动跳转共用有效整数页码，保留边界内的页数', () => {
+  for (const value of [null, '', 'invalid', 'Infinity', '-2.9', '1.5']) assert.equal(normalizePdfPage(value, 3), 1)
+  assert.equal(normalizePdfPage('2.5', 3), 2)
+  assert.equal(normalizePdfPage('20', 222), 20)
+  assert.equal(normalizePdfPage('500', 222), 222)
+})
+
+test('the clock counts foreground reading and excludes paused time', () => {
+  const clock = new ReadingClock(0)
+  assert.equal(clock.take(1000), null)
+  assert.equal(clock.transition(true, 1000), null)
+  assert.deepEqual(clock.take(11_000), { start: 1000, end: 11_000 })
+  assert.deepEqual(clock.transition(false, 13_000), { start: 11_000, end: 13_000 })
+  assert.equal(clock.take(90_000), null)
+  assert.equal(clock.transition(true, 100_000), null)
+  assert.deepEqual(clock.take(110_000), { start: 100_000, end: 110_000 })
+})
+
+test('idle time is capped and renewed activity does not count the idle gap', () => {
+  const clock = new ReadingClock(0)
+  clock.transition(true, 0)
+  assert.deepEqual(clock.take(400_000), { start: 0, end: 300_000 })
+  assert.equal(clock.activity(600_000), null)
+  assert.deepEqual(clock.take(610_000), { start: 600_000, end: 610_000 })
+})
+
+test('cross-midnight reading is assigned to the correct local calendar days', () => {
+  const start = new Date(2026, 10, 15, 23, 59, 50).getTime()
+  const end = new Date(2026, 10, 16, 0, 0, 20).getTime()
+  assert.deepEqual(splitReadingInterval({ start, end }), [
+    { day: '2026-11-15', milliseconds: 10_000 },
+    { day: '2026-11-16', milliseconds: 20_000 },
+  ])
+  assert.equal(localDay(new Date(2026, 0, 1, 0, 1).getTime()), '2026-01-01')
+})
