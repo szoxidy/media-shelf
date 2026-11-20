@@ -1,0 +1,34 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import 'fake-indexeddb/auto'
+import { getPrivateBook, importPrivateBook, setTrashed } from '../src/domain/private-books.ts'
+
+test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
+  const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
+  const { item: snapshot } = await importPrivateBook(file, 'old-entry')
+  const renamed = new File([file], '重新关联.pdf')
+  await importPrivateBook(renamed, 'new-entry')
+  for (const trashed of [true, false]) {
+    await setTrashed(snapshot.id, trashed)
+    const current = await getPrivateBook(snapshot.id)
+    assert.equal(current?.entryId, 'new-entry')
+    assert.equal(current.filename, renamed.name)
+    assert.equal(current.addedAt, snapshot.addedAt)
+    assert.equal(current.trashed, trashed)
+    assert.equal(await current.blob.text(), await file.text())
+  }
+})
+
+test('移出不存在的文件不会写出残缺记录', async () => {
+  await assert.rejects(setTrashed('absent-file', true), /不在本机书架/)
+  assert.equal(await getPrivateBook('absent-file'), undefined)
+})
+
+test('同时导入相同文件只有一次新增，普通导入保留显式关联', async () => {
+  const file = new File(['%PDF-1.4\n同时导入回归'], '同一个文件.pdf')
+  const imports = await Promise.all([importPrivateBook(file, 'linked-entry'), importPrivateBook(file)])
+  assert.equal(imports.filter(result => !result.duplicate).length, 1)
+  assert.equal(imports[0].item.id, imports[1].item.id)
+  assert.equal(imports[0].item.addedAt, imports[1].item.addedAt)
+  assert.equal((await getPrivateBook(imports[0].item.id))?.entryId, 'linked-entry')
+})

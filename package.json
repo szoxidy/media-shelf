@@ -1,0 +1,35 @@
+{
+  "name": "media-shelf",
+  "version": "0.2.0",
+  "private": true,
+  "description": "公开的书影音与感想，留在自己浏览器里的私人电子书。",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "pnpm typecheck && node tools/build-vue.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test tests/*.test.ts",
+    "materials": "python tools/extract-library.py"
+  },
+  "dependencies": {
+    "epubjs": "0.3.93",
+    "lucide-vue-next": "1.0.0",
+    "pdfjs-dist": "6.5.438",
+    "vue": "3.5.45",
+    "vue-router": "^4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitejs/plugin-vue": "6.0.11",
+    "fake-indexeddb": "6.2.8",
+    "typescript": "5.9.3",
+    "vite": "8.3.8",
+    "vue-tsc": "3.3.14"
+  }
+}

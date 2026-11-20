@@ -1,0 +1,51 @@
+/* Type has one owner. Layout and color live in styles.css. */
+:root {
+  --font-ui: 'Inter', 'MiSans', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-reading: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.wordmark { font-size: 18px; font-weight: 600; letter-spacing: .03em; }
+.brand { font-size: 15px; font-weight: 600; }
+.sidebar, .shelf-tabs, .button, .tools-menu { font-size: 13px; }
+.sidebar-bottom, .side-navigation small, .side-topics small { font-size: 11px; }
+.spotlight-title button { font-size: 19px; font-weight: 500; }
+.spotlight-title p, .spotlight-read { font-size: 12px; }
+.library-title-row h1 { font-size: 19px; font-weight: 600; letter-spacing: .02em; }
+.library-title-row > span { font-size: 12px; }
+.state-tabs, .topic-chips, .select-menu--compact, .search-field { font-size: 12px; }
+.topic-chips small, .page-footer, .card-score, .micro-copy { font-size: 11px; }
+.card-title { font-size: 13px; font-weight: 500; }
+.media-card--list .card-title { font-size: 16px; }
+.card-author, .card-subtitle, .card-bottom { font-size: 12px; }
+.card-description { font-size: 13px; }
+.empty-state h2 { font-size: 16px; font-weight: 400; }
+.detail-copy h2, .about-copy h2 { font-size: 25px; font-weight: 600; }
+.detail-subtitle, .detail-author, .detail-section h3, .record-form, .detail-section > p, .detail-section details p, .about-copy p { font-size: 13px; }
+.detail-publication, .detail-kicker, .detail-tags, .detail-links, .review-empty, .checkbox-label, .review-spoiler > summary { font-size: 12px; }
+.detail-section > small, .record-form__footer small, .example-pill { font-size: 11px; }
+.detail-rating { font-size: 17px; }
+.detail-rating small { font-size: 11px; }
+.private-header h1 { font-size: 23px; font-weight: 500; }
+.private-header > span { font-size: 12px; }
+.private-title { font-size: 13px; }
+.private-book-meta, .private-footnote, .private-file-cover small { font-size: 11px; }
+.private-message, .private-empty, .reader-message { font-size: 13px; }
+.reader-heading h1 { font-size: 15px; font-weight: 400; }
+.reader-pagination, .reader-toc button { font-size: 12px; }
+.toast { font-size: 13px; }
+@media (max-width: 600px) {
+  .reader-heading h1 { font-size: 14px; }
+  .private-title { font-size: 12px; }
+  .private-book-meta { font-size: 10px; }
+  .wordmark { font-size: 16px; }
+  .shelf-tabs { font-size: 12px; }
+  .spotlight-title button { font-size: 17px; }
+  .spotlight-title p { font-size: 11px; }
+  .library-title-row h1 { font-size: 18px; }
+  .card-title { font-size: 12px; }
+  .media-card--list .card-title { font-size: 15px; }
+  .card-author, .card-subtitle { font-size: 11px; }
+  .card-description { font-size: 12px; }
+}

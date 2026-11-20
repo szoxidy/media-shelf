@@ -1,0 +1,8 @@
+[
+  {"id":"example-caomu","kind":"book","status":"current","title":"人间草木","creator":"汪曾祺","tags":["散文","生活"],"summary":"从日常的草木、食物和故人里，重新发现生活的滋味。","review":"示例感想：适合放慢一点读。读到喜欢的句子，先停一停，再往下翻。"},
+  {"id":"example-story","kind":"book","status":"wish","title":"你一生的故事","creator":"特德·姜","tags":["科幻","短篇"],"summary":"一部想留出完整时间阅读的科幻短篇集。","review":"示例想读理由：想看看文字如何讲述时间与选择。"},
+  {"id":"example-moon","kind":"book","status":"done","title":"山月记","creator":"中岛敦","score":8.5,"tags":["小说"],"review":"示例感想：有些故事篇幅不长，读完之后却会在心里留很久。","spoiler":true},
+  {"id":"example-seaside","kind":"movie","status":"done","title":"海街日记","creator":"是枝裕和","score":9,"tags":["生活","亲情"],"summary":"把一个平常的下午，留给一部节奏舒缓的电影。","review":"示例感想：比起戏剧性的转折，更喜欢那些一起吃饭、一起走路的片刻。"},
+  {"id":"example-interstellar","kind":"movie","status":"wish","title":"星际穿越","creator":"克里斯托弗·诺兰","tags":["科幻"],"review":"示例想看理由：想找一个安静的晚上，关掉消息，再认真看一遍。"},
+  {"id":"example-reply","kind":"tv","status":"current","title":"请回答1988","creator":"申源浩","tags":["成长","日常"],"review":"示例感想：慢慢看，每次一两集，让故事陪一段日常。"}
+]
