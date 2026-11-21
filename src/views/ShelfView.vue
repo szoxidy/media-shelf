@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useTheme } from '../composables/useTheme.ts'
 import { useShelfQuery } from '../composables/useShelfQuery.ts'
+import { useDailySpotlight } from '../composables/useDailySpotlight.ts'
+import { useShelfLibrary } from '../composables/useShelfLibrary.ts'
+import { useToast } from '../composables/useToast.ts'
 import {
   Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
   Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
@@ -14,50 +17,40 @@ import ShelfSpotlight from '../components/ShelfSpotlight.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import MediaDetail from '../components/MediaDetail.vue'
-import { isMediaKind, normalizeMedia, shelfStatuses, statusLabel } from '../domain/library.ts'
-import { belongsToSection, clearedFilters, filterMedia, sectionLabels, sortOptions } from '../domain/shelf-query.ts'
-import type { ShelfSection } from '../domain/shelf-query.ts'
+import { isMediaKind, shelfStatuses, statusLabel } from '../domain/library.ts'
+import type { MediaItem, ShelfStatus } from '../domain/library.ts'
+import { belongsToSection, clearedFilters, featuredTopics, filterMedia, sectionLabels, sortOptions } from '../domain/shelf-query.ts'
+import type { FeaturedTopicName, ShelfSection } from '../domain/shelf-query.ts'
 import { statusIcons } from '../components/status-icons.ts'
-import { publicItems } from '../catalog.ts'
-import { dailySpotlight, nextSpotlightDelay, spotlightDate } from '../domain/spotlight.ts'
-import type { MediaItem, PersonalRecord, ShelfStatus } from '../domain/library.ts'
-import { listPersonalRecords, savePersonalRecord } from '../domain/private-books.ts'
-import rawExamples from '../../data/examples.json'
+import { dailySpotlight } from '../domain/spotlight.ts'
+import { siteConfig } from '../config/site.ts'
 
 const router = useRouter()
 const { dark, toggleTheme } = useTheme()
-const exampleItems = normalizeMedia({ items: rawExamples })
 const { filters, update } = useShelfQuery(router)
+const { message: toast, notify } = useToast()
+const { day: spotlightDay } = useDailySpotlight()
+const demoMode = computed(() => filters.value.demo)
+const { items, records, saveError, exportHref, saveRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
-const records = ref<Record<string, PersonalRecord>>({})
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
 const sidebarOpen = ref(false)
 const toolsPanel = ref<HTMLElement>()
-const toast = ref('')
-const saveError = ref('')
-const exportHref = ref('')
-let toastTimer: ReturnType<typeof setTimeout>
-let spotlightTimer: ReturnType<typeof setTimeout>
-const spotlightDay = ref(spotlightDate())
-function refreshSpotlight() {
-  const now = new Date()
-  spotlightDay.value = spotlightDate(now)
-  clearTimeout(spotlightTimer)
-  spotlightTimer = setTimeout(refreshSpotlight, nextSpotlightDelay(now))
-}
 
-const items = computed(() => (filters.value.demo ? exampleItems : publicItems).map(item =>
-  records.value[item.id] ? { ...item, ...records.value[item.id] } : item,
-))
 const selected = computed(() => items.value.find(item => item.id === selectedId.value) || null)
 const filtered = computed(() => filterMedia(items.value, filters.value))
 const spotlightBooks = computed(() => dailySpotlight(items.value, spotlightDay.value))
-const topics = computed(() => [
-  { name: '认知与决策', label: '认知', icon: Brain },
-  { name: '关系与沟通', label: '关系', icon: Users },
-  { name: '自然与科学', label: '科学', icon: Orbit },
-].map(collection => ({ ...collection, count: items.value.filter(item => item.tags.includes(collection.name)).length })))
+const topicIcons: Record<FeaturedTopicName, typeof Brain> = {
+  '认知与决策': Brain,
+  '关系与沟通': Users,
+  '自然与科学': Orbit,
+}
+const topics = computed(() => featuredTopics.map(collection => ({
+  ...collection,
+  icon: topicIcons[collection.name],
+  count: items.value.filter(item => item.tags.includes(collection.name)).length,
+})))
 const hasFilters = computed(() => !!filters.value.query || !!filters.value.topic || filters.value.status !== 'all')
 const headline = computed(() => filters.value.kind === 'all' ? '全部收藏' : sectionLabels[filters.value.kind])
 const sectionIcons = { all: Library, book: BookOpen, movie: Clapperboard, tv: Tv, notes: NotebookPen }
@@ -80,7 +73,7 @@ function selectKind(kind: ShelfSection, demo = filters.value.demo) {
   sidebarOpen.value = false
 }
 function reset() { void update(clearedFilters) }
-function openItem(item: MediaItem) { selectedId.value = item.id; saveError.value = '' }
+function openItem(item: MediaItem) { selectedId.value = item.id; clearSaveError() }
 function openPrivate(item?: MediaItem) {
   toolsPanel.value?.hidePopover()
   sidebarOpen.value = false
@@ -91,40 +84,12 @@ function selectTopic(name: string) {
   void update({ kind: 'book', topic: filters.value.topic === name ? '' : name })
   sidebarOpen.value = false
 }
-function notify(message: string) {
-  toast.value = message
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { toast.value = '' }, 3500)
-}
-async function save(record: PersonalRecord) {
-  try {
-    await savePersonalRecord(record)
-    records.value = { ...records.value, [record.id]: record }
-    notify('已保存')
-  } catch (cause) { saveError.value = cause instanceof Error ? cause.message : '保存失败，请重试。' }
-}
 function escapeSidebar(event: KeyboardEvent) {
   if (event.key === 'Escape') sidebarOpen.value = false
 }
 
-watch(items, value => {
-  if (exportHref.value) URL.revokeObjectURL(exportHref.value)
-  exportHref.value = URL.createObjectURL(new Blob([JSON.stringify({ items: value }, null, 2)], { type: 'application/json' }))
-}, { immediate: true })
-onMounted(async () => {
-  window.addEventListener('keydown', escapeSidebar)
-  window.addEventListener('focus', refreshSpotlight)
-  refreshSpotlight()
-  try { records.value = Object.fromEntries((await listPersonalRecords()).map(record => [record.id, record])) }
-  catch { notify('本机存储暂时不可用') }
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', escapeSidebar)
-  window.removeEventListener('focus', refreshSpotlight)
-  if (exportHref.value) URL.revokeObjectURL(exportHref.value)
-  clearTimeout(toastTimer)
-  clearTimeout(spotlightTimer)
-})
+onMounted(() => window.addEventListener('keydown', escapeSidebar))
+onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
 </script>
 
 <template>
@@ -134,7 +99,7 @@ onBeforeUnmount(() => {
     </Transition>
     <aside id="shelf-sidebar" class="sidebar" :inert="!sidebarOpen" :aria-hidden="!sidebarOpen" aria-label="书架导航">
       <div class="sidebar-heading">
-        <RouterLink class="brand" to="/" aria-label="书页与光影首页"><BookOpen :size="23" /><span>书页与光影</span></RouterLink>
+        <RouterLink class="brand" to="/" aria-label="书页与光影首页"><BookOpen :size="23" /><span>{{ siteConfig.name }}</span></RouterLink>
         <button class="icon-button" aria-label="收起导航" @click="sidebarOpen = false"><PanelLeftClose :size="19" /></button>
       </div>
       <nav class="side-navigation" aria-label="书影音分类">
@@ -149,8 +114,8 @@ onBeforeUnmount(() => {
       </div>
       <RouterLink class="private-nav" to="/library"><BookOpen :size="19" />我的电子书<ArrowUpRight :size="15" /></RouterLink>
       <div class="sidebar-bottom">
-        <a href="https://blog.szoxidy.com/" target="_blank" rel="noopener noreferrer"><ArrowUpRight :size="17" />博客</a>
-        <span>Szoxidy</span>
+        <a :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer"><ArrowUpRight :size="17" />博客</a>
+        <span>{{ siteConfig.owner }}</span>
       </div>
     </aside>
 
@@ -160,7 +125,7 @@ onBeforeUnmount(() => {
           <button class="icon-button sidebar-toggle" :aria-label="sidebarOpen ? '收起导航' : '展开导航'" :aria-expanded="sidebarOpen" aria-controls="shelf-sidebar" @click="sidebarOpen = !sidebarOpen">
             <PanelLeftClose v-if="sidebarOpen" :size="21" /><PanelLeft v-else :size="21" />
           </button>
-          <RouterLink to="/" class="wordmark">书页与光影<span class="wordmark-dot"></span></RouterLink>
+          <RouterLink to="/" class="wordmark">{{ siteConfig.name }}<span class="wordmark-dot"></span></RouterLink>
         </div>
         <div class="topbar-actions">
           <RouterLink class="icon-button" to="/reading" aria-label="我的阅读" title="我的阅读"><UserRound :size="20" /></RouterLink>
@@ -214,26 +179,26 @@ onBeforeUnmount(() => {
             <MediaCard v-for="item in filtered" :key="item.id" :item="item" :view="filters.kind === 'notes' ? 'list' : filters.view" @open="openItem" />
           </TransitionGroup>
           <div v-else class="empty-state">
-            <component :is="filters.kind === 'notes' ? NotebookPen : filters.kind === 'movie' ? Clapperboard : Tv" :size="34" />
+            <component :is="sectionIcons[filters.kind]" :size="34" />
             <h2>{{ hasFilters ? '没有找到' : filters.kind === 'notes' ? '还没有札记' : `还没有${headline}` }}</h2>
             <button v-if="hasFilters" class="button" @click="reset">清除筛选</button>
             <button v-else class="text-button" @click="update({ demo: true })">查看示例</button>
           </div>
         </section>
-        <footer class="page-footer"><span>Szoxidy</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="filters.demo ? '回到真实收藏' : '体验示例书影音'" title="示例" @click="selectKind('all', !filters.demo)"><FlaskConical :size="16" /></button></footer>
+        <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="filters.demo ? '回到真实收藏' : '体验示例书影音'" title="示例" @click="selectKind('all', !filters.demo)"><FlaskConical :size="16" /></button></footer>
       </div>
     </main>
 
-    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="save" />
+    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" />
     <BaseDialog :open="aboutOpen" title="关于书架" @close="aboutOpen = false">
       <div class="about-copy">
         <BookOpen :size="30" />
-        <h2>书页与光影</h2>
-        <p>Szoxidy 的藏书、片单与随手写下的感想。</p>
+        <h2>{{ siteConfig.name }}</h2>
+        <p>{{ siteConfig.owner }} 的藏书、片单与随手写下的感想。</p>
         <p>电子书与新标记仅存于当前浏览器，请保留原文件。清除网站数据或更换设备后，需要重新导入。</p>
         <p>代码采用 MIT 许可，作品与封面保留各自权利。</p>
-        <a class="text-button" href="https://blog.szoxidy.com/" target="_blank" rel="noopener noreferrer">
-          Szoxidy 的博客<ArrowUpRight :size="15" />
+        <a class="text-button" :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">
+          {{ siteConfig.owner }} 的博客<ArrowUpRight :size="15" />
         </a>
       </div>
     </BaseDialog>

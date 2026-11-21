@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import ShelfView from './views/ShelfView.vue'
+import { formatPageTitle, siteConfig } from './config/site.ts'
 
 if (!location.hash && location.search) {
   history.replaceState(history.state, '', `${location.pathname}#/${location.search}`)
@@ -9,10 +10,10 @@ if (!location.hash && location.search) {
 export const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', name: 'shelf', component: ShelfView, meta: { title: '书页与光影' } },
-    { path: '/library', name: 'library', component: () => import('./components/PrivateLibrary.vue'), meta: { title: '我的电子书' } },
-    { path: '/reading', name: 'reading', component: () => import('./components/ReadingJournal.vue'), meta: { title: '我的阅读' } },
-    { path: '/read/:bookId', name: 'reader', component: () => import('./components/EbookReader.vue'), meta: { title: '阅读' } },
+    { path: '/', name: 'shelf', component: ShelfView, meta: { title: siteConfig.name } },
+    { path: '/library', name: 'library', component: () => import('./views/LibraryView.vue'), meta: { title: '我的电子书' } },
+    { path: '/reading', name: 'reading', component: () => import('./views/ReadingView.vue'), meta: { title: '我的阅读' } },
+    { path: '/read/:bookId', name: 'reader', component: () => import('./views/ReaderView.vue'), meta: { title: '阅读' } },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
   scrollBehavior(to, from, saved) {
@@ -21,4 +22,4 @@ export const router = createRouter({
   },
 })
 
-router.afterEach(to => { document.title = `${to.meta.title} · Szoxidy` })
+router.afterEach(to => { document.title = formatPageTitle(String(to.meta.title || siteConfig.name)) })

@@ -4,6 +4,13 @@ import type { MediaItem, ShelfStatus } from './library.ts'
 export const sectionLabels = { all: '全部', ...kindLabels, notes: '札记' } as const
 export type ShelfSection = keyof typeof sectionLabels
 
+export const featuredTopics = [
+  { name: '认知与决策', label: '认知' },
+  { name: '关系与沟通', label: '关系' },
+  { name: '自然与科学', label: '科学' },
+] as const
+export type FeaturedTopicName = typeof featuredTopics[number]['name']
+
 const sorts = {
   curated: { label: '顺序', compare: () => 0 },
   recent: { label: '最近', compare: (a, b) => (b.date || '').localeCompare(a.date || '') },

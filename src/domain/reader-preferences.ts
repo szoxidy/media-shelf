@@ -5,7 +5,7 @@ import type { ReaderFontKey } from './reader-fonts.ts'
 import { comfortableTypography } from './reader-layout.ts'
 import type { PageLayout } from './reader-layout.ts'
 
-type ReaderPreferences = ReturnType<typeof comfortableTypography> & {
+export type ReaderPreferences = ReturnType<typeof comfortableTypography> & {
   font: ReaderFontKey
   punctuation: boolean
   spacing: boolean

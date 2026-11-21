@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { normalizeEpubNavigation, openLocalEpub } from '../src/domain/epub-source.ts'
+import {
+  buildEpubTypographyStyles,
+  flattenEpubToc,
+  normalizeEpubNavigation,
+  openLocalEpub,
+  resolveActiveChapterHref,
+} from '../src/domain/epub-source.ts'
+import { buildEpubThemeStyles } from '../src/domain/reader-appearance.ts'
+import { readerTypographyWeight } from '../src/domain/reader-fonts.ts'
 import { noteLabel, notePosition, noteTarget } from '../src/domain/reader-notes.ts'
 
 test('note references resolve same-file, sibling and encoded cross-chapter targets inside the book', () => {
@@ -90,4 +98,72 @@ test('a real in-memory EPUB opens without requesting its bytes as a URL', async 
     assert.ok(book.spine.get(normalized[0].href))
     assert.equal(requests, 0)
   } finally { book.destroy() }
+})
+
+test('flattenEpubToc and resolveActiveChapterHref match fragments and split-section chapters', () => {
+  const flat = flattenEpubToc([
+    {
+      id: 'c1',
+      href: 'ch1.xhtml',
+      label: '第一章',
+      subitems: [
+        { id: 'c1-1', href: 'ch1.xhtml#s1', label: '第一节' },
+        { id: 'c1-2', href: 'ch1.xhtml#s2', label: '第二节' },
+      ],
+    },
+    { id: 'c2', href: 'ch2.xhtml', label: '第二章' },
+  ])
+  assert.deepEqual(flat.map(item => [item.href, item.depth]), [
+    ['ch1.xhtml', 0],
+    ['ch1.xhtml#s1', 1],
+    ['ch1.xhtml#s2', 1],
+    ['ch2.xhtml', 0],
+  ])
+  const spineIndex = new Map([
+    ['ch1.xhtml', 0],
+    ['ch1-part2.xhtml', 1],
+    ['ch2.xhtml', 2],
+  ])
+  const getIndex = (href: string) => spineIndex.get(href.split('#')[0])
+  assert.equal(
+    resolveActiveChapterHref(flat, 'ch1.xhtml', getIndex, fragment => fragment === 's1'),
+    'ch1.xhtml#s1',
+  )
+  assert.equal(
+    resolveActiveChapterHref(flat, 'ch1-part2.xhtml', getIndex),
+    'ch1.xhtml#s2',
+  )
+})
+
+test('EPUB 字体字重与样式构建区分可变字体与静态字体', () => {
+  assert.deepEqual(readerTypographyWeight('serif', 300), {
+    weight: 300,
+    stroke: '0',
+    boldWeight: 500,
+    boldStroke: '0',
+  })
+  assert.deepEqual(readerTypographyWeight('wenkai', 500), {
+    weight: 400,
+    stroke: '.12px',
+    boldWeight: 400,
+    boldStroke: '.12px',
+  })
+  const withFace = buildEpubTypographyStyles({
+    font: 'serif',
+    fontSize: 20,
+    lineHeight: 1.8,
+    fontWeight: 400,
+    indent: true,
+    face: { family: 'ShelfReaderSerif', source: 'url("blob:font") format("woff2")', weight: '100 900' },
+  })
+  assert.ok('@font-face' in withFace)
+  const systemOnly = buildEpubTypographyStyles({
+    font: 'systemSerif',
+    fontSize: 20,
+    lineHeight: 1.8,
+    fontWeight: 400,
+    indent: false,
+  })
+  assert.equal('@font-face' in systemOnly, false)
+  assert.ok('body.night' in buildEpubThemeStyles('night'))
 })

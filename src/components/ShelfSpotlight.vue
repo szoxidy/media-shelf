@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { BookOpen, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import CoverImage from './CoverImage.vue'
 import type { MediaItem } from '../domain/library.ts'
@@ -7,7 +7,11 @@ import type { MediaItem } from '../domain/library.ts'
 const props = defineProps<{ items: MediaItem[] }>()
 defineEmits<{ open: [item: MediaItem]; read: [item: MediaItem] }>()
 const active = ref(Math.floor(props.items.length / 2))
-const current = computed(() => props.items[active.value % props.items.length])
+watch(() => props.items.length, length => {
+  if (!length) active.value = 0
+  else if (active.value >= length) active.value = Math.floor(length / 2)
+})
+const current = computed(() => props.items.length ? props.items[active.value % props.items.length] : undefined)
 let touchStart = { x: 0, y: 0 }
 
 function offset(index: number) {

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Ref } from 'vue'
-import { recordReadingTime } from '../domain/private-books.ts'
+import { recordReadingTime } from '../storage/reading-log.ts'
 import { ReadingClock } from '../domain/reading.ts'
 import type { ReadingInterval } from '../domain/reading.ts'
 
@@ -14,16 +14,18 @@ export function useReadingSession(bookId: Ref<string | null>, ready: Ref<boolean
   let pending: ReadingInterval | null = null
   let flushedAt = Date.now()
   let lastActivity = 0
-  let ticker: ReturnType<typeof setInterval>
+  let ticker: ReturnType<typeof setInterval> | undefined
 
   function flush() {
     const interval = pending
     const id = tracked
     pending = null
     flushedAt = Date.now()
-    if (interval && id) void recordReadingTime(id, interval).catch(cause => {
-      error.value = cause instanceof Error ? cause.message : '阅读时长未能保存'
-    })
+    if (interval && id) {
+      void recordReadingTime(id, interval)
+        .then(() => { error.value = '' })
+        .catch(cause => { error.value = cause instanceof Error ? cause.message : '阅读时长未能保存' })
+    }
   }
   function collect(interval: ReadingInterval | null) {
     if (!interval || !tracked) return
@@ -49,6 +51,7 @@ export function useReadingSession(bookId: Ref<string | null>, ready: Ref<boolean
     flush()
     tracked = id
     elapsed.value = 0
+    error.value = ''
     sync()
   }, { immediate: true })
   watch([ready, paused], sync)

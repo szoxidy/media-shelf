@@ -2,13 +2,14 @@
 import { RouterLink } from 'vue-router'
 import { ArrowLeft, BookOpen, UserRound, Sun, Moon } from 'lucide-vue-next'
 import { useTheme } from '../composables/useTheme.ts'
+import { siteConfig } from '../config/site.ts'
 
 const { dark, toggleTheme } = useTheme()
 </script>
 
 <template>
   <header class="page-topbar standalone-topbar">
-    <div class="topbar-identity"><RouterLink to="/" class="icon-button" aria-label="返回书架" title="书架"><ArrowLeft :size="20" /></RouterLink><RouterLink to="/" class="wordmark">书页与光影</RouterLink></div>
+    <div class="topbar-identity"><RouterLink to="/" class="icon-button" aria-label="返回书架" title="书架"><ArrowLeft :size="20" /></RouterLink><RouterLink to="/" class="wordmark">{{ siteConfig.name }}</RouterLink></div>
     <nav class="topbar-actions" aria-label="私人书架导航">
       <RouterLink to="/library" class="icon-button" aria-label="我的电子书" title="我的电子书"><BookOpen :size="20" /></RouterLink>
       <RouterLink to="/reading" class="icon-button" aria-label="我的阅读" title="我的阅读"><UserRound :size="20" /></RouterLink>

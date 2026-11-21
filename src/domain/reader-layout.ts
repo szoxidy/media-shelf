@@ -22,3 +22,12 @@ export function normalizePdfPage(value: string | null, total: number) {
   const page = Number(value)
   return Number.isFinite(page) ? Math.max(1, Math.min(total, Math.trunc(page))) : 1
 }
+
+export function formatEpubPageRange(startPage: number, endPage: number, sameSection: boolean, doublePage: boolean) {
+  return doublePage && sameSection && endPage !== startPage ? `${startPage} – ${endPage}` : String(startPage)
+}
+
+export function safeChapterProgress(endPage: number, totalPages: number) {
+  if (!Number.isFinite(endPage) || !Number.isFinite(totalPages) || totalPages <= 0) return 0
+  return Math.max(0, Math.min(1, endPage / totalPages))
+}

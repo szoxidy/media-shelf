@@ -1,4 +1,22 @@
 import type { NavItem } from 'epubjs/types/navigation'
+import { readerFontFamily, readerTypographyWeight } from './reader-fonts.ts'
+import type { ReaderFontKey } from './reader-fonts.ts'
+
+export const EPUB_CONTENT_SECURITY_POLICY =
+  "default-src 'none'; img-src blob: data:; style-src 'unsafe-inline' blob:; font-src blob: data:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+
+export interface FlatNavItem extends NavItem {
+  depth: number
+}
+
+export interface EpubTypographyOptions {
+  font: ReaderFontKey
+  fontSize: number
+  lineHeight: number
+  fontWeight: number
+  indent: boolean
+  face?: { family: string; source: string; weight: string }
+}
 
 /** epub.js uses "epub" for URL requests and "binary" for local ZIP bytes. */
 export async function openLocalEpub<T>(book: { open: (input: ArrayBuffer, mode: string) => Promise<T> }, file: Blob): Promise<T> {
@@ -17,4 +35,99 @@ export function normalizeEpubNavigation(items: NavItem[], packageDirectory: stri
     const href = [item.href, decoded, relative].find(hasSection) ?? item.href
     return { ...item, href, subitems: item.subitems && normalizeEpubNavigation(item.subitems, packageDirectory, hasSection) }
   })
+}
+
+export function flattenEpubToc(entries: NavItem[], depth = 0): FlatNavItem[] {
+  return entries.flatMap(entry => [{ ...entry, depth }, ...flattenEpubToc(entry.subitems || [], depth + 1)])
+}
+
+export function resolveActiveChapterHref(
+  flatToc: FlatNavItem[],
+  currentSectionHref: string,
+  getSectionIndex: (href: string) => number | undefined,
+  isHeadingReached?: (fragment: string) => boolean,
+): string | undefined {
+  const entries = flatToc.filter(entry => entry.href.split('#')[0] === currentSectionHref)
+  const sectionIndex = getSectionIndex(currentSectionHref)
+  const preceding = sectionIndex === undefined
+    ? undefined
+    : flatToc.filter(entry => {
+      const index = getSectionIndex(entry.href)
+      return index !== undefined && index <= sectionIndex
+    }).at(-1)
+  let current = entries[0]?.href || preceding?.href
+  if (!isHeadingReached) return current
+  for (const entry of entries) {
+    const fragment = entry.href.split('#')[1]
+    if (fragment && isHeadingReached(fragment)) current = entry.href
+  }
+  return current
+}
+
+export function buildEpubTypographyStyles({ font, fontSize, lineHeight, fontWeight, indent, face }: EpubTypographyOptions) {
+  const family = readerFontFamily(font)
+  const { weight, stroke, boldWeight, boldStroke } = readerTypographyWeight(font, fontWeight)
+  const math = ':is(math, .math, .formula, .equation, .katex, .MathJax, [role="math"])'
+  const prose = `:not(${math}, ${math} *)`
+  return {
+    ...(face ? { '@font-face': { 'font-family': `"${face.family}"`, src: face.source, 'font-weight': face.weight, 'font-style': 'normal' } } : {}),
+    html: { 'scrollbar-width': 'thin', 'scrollbar-color': '#858b9466 transparent' },
+    '::-webkit-scrollbar': { width: '6px', height: '6px' },
+    '::-webkit-scrollbar-thumb': { background: '#858b9466', 'border-radius': '8px' },
+    '::-webkit-scrollbar-track': { background: 'transparent' },
+    body: { 'line-height': `${lineHeight} !important`, 'padding-top': '4px !important', 'padding-bottom': '4px !important', 'overflow-wrap': 'break-word' },
+    [`:root body :where(p, li, dd, dt, blockquote, td, th, div, span, font, section, article, b, strong, em, i)${prose}`]: {
+      'line-height': `${lineHeight} !important`,
+      'font-family': `${family} !important`,
+      'font-weight': `${weight} !important`,
+      'font-variation-settings': 'normal !important',
+      '-webkit-text-stroke': `${stroke} !important`,
+      'font-synthesis': 'style !important',
+      'font-variant-numeric': 'lining-nums proportional-nums !important',
+    },
+    [`:root body :where(p, li, dd, dt, blockquote, td, th, div, section, article)${prose}`]: { 'font-size': `${fontSize}px !important` },
+    [`:root body :where(span, font, b, strong, em, i)${prose}`]: { 'font-size': 'inherit !important' },
+    [`:root body :is(b, strong, h1, h2, h3, h4, h5, h6)${prose}, :root body :is(b, strong, h1, h2, h3, h4, h5, h6) *${prose}`]: {
+      'font-family': `${family} !important`,
+      'font-weight': `${boldWeight} !important`,
+      '-webkit-text-stroke': `${boldStroke} !important`,
+    },
+    [`:root body :is(p, li, dd, dt, blockquote, td, th) :is(b, strong)${prose}, :root body :is(p, li, dd, dt, blockquote, td, th) :is(b, strong) *${prose}`]: {
+      'font-family': `${family} !important`,
+      'font-size': `${fontSize}px !important`,
+    },
+    'p.reader-paragraph': { 'text-indent': `${indent ? 2 : 0}em !important`, 'margin-top': '0 !important', 'margin-bottom': '.6em !important', 'text-align': 'justify !important' },
+    ':root body h1': { 'font-size': `${fontSize * 1.35}px !important`, 'margin-top': '.8em !important', 'margin-bottom': '.85em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.4 !important' },
+    ':root body h2, :root body h3': { 'font-size': `${fontSize * 1.15}px !important`, 'margin-top': '1em !important', 'margin-bottom': '.6em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.45 !important' },
+    ':root body .reader-initial, :root body p.reader-paragraph::first-letter': {
+      float: 'none !important', display: 'inline !important', position: 'static !important',
+      'font-size': `${fontSize}px !important`, 'line-height': 'inherit !important', 'vertical-align': 'baseline !important',
+      'initial-letter': 'normal !important', margin: '0 !important', padding: '0 !important', 'text-indent': '0 !important',
+    },
+    '.reader-flow-heading': { position: 'static !important', inset: 'auto !important', width: 'auto !important', 'margin-top': '2em !important' },
+    img: { 'max-width': '100% !important', 'object-fit': 'contain' },
+    svg: { 'max-width': '100% !important' },
+    table: { 'max-width': '100% !important' },
+    pre: { 'white-space': 'pre-wrap !important', 'overflow-wrap': 'anywhere' },
+    'sup.reader-noteref-sup': { 'vertical-align': 'baseline !important', 'font-size': 'inherit !important', 'line-height': 'inherit !important', position: 'static !important' },
+    ':root body a.reader-noteref': {
+      position: 'relative', display: 'inline-block', 'vertical-align': 'baseline !important', 'text-decoration': 'none !important',
+      'font-size': '0 !important', 'text-indent': '0 !important', 'line-height': '0 !important', color: 'inherit !important',
+      background: 'transparent !important', border: '0 !important', margin: '0 !important', padding: '0 !important', 'border-radius': '0 !important',
+    },
+    ':root body a.reader-noteref *': { display: 'none !important' },
+    ':root body a.reader-noteref::before': { content: '""', position: 'absolute', inset: '-20px -5px -4px' },
+    ':root body a.reader-noteref::after': {
+      content: 'attr(data-note-label)', display: 'inline-block', position: 'relative', top: `${-fontSize * .4}px`,
+      'font-family': 'Georgia, serif !important', 'font-size': `${Math.min(13, Math.max(11, fontSize * .65))}px !important`,
+      'font-weight': '400 !important', 'line-height': '0 !important', 'margin-inline': '.2em', opacity: '.8', transition: 'opacity .15s',
+    },
+    ':root body a.reader-noteref:hover::after': { opacity: '1', 'text-decoration': 'underline', 'text-underline-offset': '3px' },
+    ':root body a.reader-noteref:focus-visible': { outline: 'none' },
+    ':root body a.reader-noteref:focus-visible::after': { outline: '1px solid currentColor', 'outline-offset': '6px', 'border-radius': '2px' },
+    ':root body :is(math, .math, .formula, .equation)': {
+      'font-family': '"Cambria Math", "STIX Two Math", "Noto Sans Math", math !important',
+      'font-variant-numeric': 'normal !important', 'font-synthesis': 'none !important',
+    },
+  }
 }

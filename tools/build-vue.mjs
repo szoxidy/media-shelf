@@ -3,17 +3,20 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { build as viteBuild } from 'vite'
-import { validateCatalogs } from './build-safety.ts'
+import { siteConfig } from '../src/config/site.ts'
+import {
+  assertNoPrivateOutput,
+  resolveSiteOrigin,
+  validateCatalogs,
+  validateDistDirectory,
+} from './build-safety.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.join(root, 'dist')
 const catalogs = validateCatalogs(root)
-const origin = new URL(process.env.SITE_URL || 'https://shelf.szoxidy.com/')
-if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw Error('SITE_URL must be a bare HTTPS origin')
+const origin = resolveSiteOrigin(process.env.SITE_URL || siteConfig.defaultOrigin)
 if (fs.existsSync(destination)) {
-  for (const name of fs.readdirSync(destination, { recursive: true })) {
-    if (fs.statSync(path.join(destination, name)).isFile() && !/^(assets[\\/].+\.(js|mjs|css|svg)|assets[\\/]reader-(serif|sans|wenkai)-[A-Za-z0-9_-]+\.woff2|assets[\\/]font-licenses[\\/](noto-serif|noto-sans|wenkai)-OFL\.txt|assets[\\/]pdf[\\/](cmaps[\\/][\w.+-]+\.bcmap|standard_fonts[\\/][\w.+-]+\.(pfb|ttf)|wasm[\\/][\w.+-]+\.wasm|licenses[\\/][\w.+-]+\.txt)|covers[\\/]book-[a-f0-9]{14}\.webp|index\.html|CNAME|robots\.txt|sitemap\.xml)$/.test(name)) throw Error(`Unexpected build file; inspect before removing: ${name}`)
-  }
+  validateDistDirectory(destination)
   const historyRoot = path.resolve(root, 'output/build-history')
   const archived = path.resolve(historyRoot, `dist-${Date.now()}`)
   if (path.resolve(destination) !== path.resolve(root, 'dist') || !archived.startsWith(path.resolve(root, 'output') + path.sep) || fs.lstatSync(destination).isSymbolicLink()) throw Error('Unexpected build archive boundary')
@@ -35,12 +38,12 @@ for (const folder of ['', 'cmaps', 'standard_fonts', 'wasm']) {
   }
 }
 const htmlPath = path.join(destination, 'index.html')
-fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8').replaceAll('https://shelf.szoxidy.com/', origin.href))
+fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8').replaceAll(siteConfig.defaultOrigin, origin.href))
 fs.writeFileSync(path.join(destination, 'CNAME'), origin.hostname + '\n')
 fs.writeFileSync(path.join(destination, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${origin.href}sitemap.xml\n`)
 fs.writeFileSync(path.join(destination, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin.href}</loc></url></urlset>\n`)
 const files = fs.readdirSync(destination, { recursive: true }).filter(name => fs.statSync(path.join(destination, name)).isFile())
-if (files.some(name => /\.(epub|pdf|mobi|azw3?|db|zip)$/i.test(name))) throw Error('A private file reached build output')
+assertNoPrivateOutput(files)
 const entryAssets = [...fs.readFileSync(htmlPath, 'utf8').matchAll(/(?:src|href)="\/(assets\/[^\"]+\.(?:js|css))"/g)].map(([, name]) => {
   const content = fs.readFileSync(path.join(destination, name))
   return { file: name, bytes: content.length, gzipBytes: gzipSync(content).length }
