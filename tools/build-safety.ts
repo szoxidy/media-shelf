@@ -1,16 +1,71 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { siteConfig } from '../src/config/site.ts'
 import { normalizeMedia } from '../src/domain/library.ts'
+
+const PUBLIC_COVER_PATTERN = /^covers\/book-[a-f0-9]{14}\.webp$/
+const PRIVATE_OUTPUT_PATTERN = /\.(epub|pdf|mobi|azw3?|db|zip)$/i
+const ALLOWED_DIST_PATTERNS = [
+  /^assets\/.+\.(js|mjs|css|svg)$/,
+  /^assets\/reader-(serif|sans|wenkai)-[A-Za-z0-9_-]+\.woff2$/,
+  /^assets\/font-licenses\/(noto-serif|noto-sans|wenkai)-OFL\.txt$/,
+  /^assets\/pdf\/cmaps\/[\w.+-]+\.bcmap$/,
+  /^assets\/pdf\/standard_fonts\/[\w.+-]+\.(pfb|ttf)$/,
+  /^assets\/pdf\/wasm\/[\w.+-]+\.(wasm|js)$/,
+  /^assets\/pdf\/licenses\/[\w.+-]+\.txt$/,
+  PUBLIC_COVER_PATTERN,
+  /^(index\.html|CNAME|robots\.txt|sitemap\.xml)$/,
+]
+
+function toPosixPath(value: string) {
+  return value.replaceAll(path.sep, '/')
+}
+
+export function resolveSiteOrigin(rawOrigin: string = siteConfig.defaultOrigin): URL {
+  const origin = new URL(rawOrigin)
+  if (origin.protocol !== 'https:' || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) {
+    throw Error('SITE_URL must be a bare HTTPS origin')
+  }
+  return origin
+}
+
+export function isAllowedDistFile(relativePath: string) {
+  const normalized = toPosixPath(relativePath)
+  return ALLOWED_DIST_PATTERNS.some(pattern => pattern.test(normalized))
+}
+
+export function validateDistDirectory(directory: string) {
+  if (!fs.existsSync(directory)) return
+  for (const entry of fs.readdirSync(directory, { recursive: true })) {
+    const relative = toPosixPath(String(entry))
+    const file = path.join(directory, relative)
+    if (!fs.statSync(file).isFile()) continue
+    if (!isAllowedDistFile(relative)) {
+      throw Error(`Unexpected build file; inspect before removing: ${relative}`)
+    }
+  }
+}
+
+export function assertNoPrivateOutput(files: string[]) {
+  for (const name of files) {
+    if (PRIVATE_OUTPUT_PATTERN.test(toPosixPath(name))) {
+      throw Error(`A private file reached build output: ${name}`)
+    }
+  }
+}
 
 export function validatePublicDirectory(directory: string, declared: Set<string>) {
   if (!fs.existsSync(directory)) return
   for (const entry of fs.readdirSync(directory, { recursive: true })) {
     const file = path.join(directory, String(entry))
     if (!fs.statSync(file).isFile()) continue
-    const relative = String(entry).replaceAll(path.sep, '/')
-    if (!declared.has('/' + relative) || !/^covers\/book-[a-f0-9]{14}\.webp$/.test(relative)) throw Error(`Unexpected public asset; inspect before publishing: ${relative}`)
+    const relative = toPosixPath(String(entry))
+    if (!declared.has('/' + relative) || !PUBLIC_COVER_PATTERN.test(relative)) {
+      throw Error(`Unexpected public asset; inspect before publishing: ${relative}`)
+    }
   }
 }
+
 export function validateCatalogs(project: string) {
   const data = JSON.parse(fs.readFileSync(path.join(project, 'data/media.json'), 'utf8'))
   const samples = JSON.parse(fs.readFileSync(path.join(project, 'data/examples.json'), 'utf8'))

@@ -29,7 +29,9 @@ function startDrag() {
   window.addEventListener('pointercancel', finishDrag, { once: true })
 }
 function adjustWithKey(event: KeyboardEvent) {
-  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) keyboardAdjusting.value = true
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) {
+    keyboardAdjusting.value = true
+  }
 }
 onBeforeUnmount(finishDrag)
 </script>

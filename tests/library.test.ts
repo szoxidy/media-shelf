@@ -6,11 +6,18 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { normalizeMedia } from '../src/domain/library.ts'
 import { filterMedia } from '../src/domain/shelf-query.ts'
-import { validateFileHeader } from '../src/domain/private-books.ts'
-import type { PrivateBook } from '../src/domain/private-books.ts'
+import { validateFileHeader } from '../src/domain/ebook-file.ts'
+import type { PrivateBook } from '../src/domain/ebook-file.ts'
 import { createBookCatalog, preferredCopy } from '../src/domain/book-display.ts'
 import { dailySpotlight, nextSpotlightDelay, spotlightDate } from '../src/domain/spotlight.ts'
-import { validateCatalogs, validatePublicDirectory } from '../tools/build-safety.ts'
+import {
+  assertNoPrivateOutput,
+  isAllowedDistFile,
+  resolveSiteOrigin,
+  validateCatalogs,
+  validateDistDirectory,
+  validatePublicDirectory,
+} from '../tools/build-safety.ts'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entry = { id: 'a-book', title: '一本书', kind: 'book', status: 'unmarked', tags: [] }
 const normalize = (items: unknown[]) => normalizeMedia({ items })
@@ -132,4 +139,25 @@ test('public directory refuses an ebook or an undeclared image and preserves it 
   fs.writeFileSync(path.join(directory, 'private.epub'), 'test fixture')
   assert.throws(() => validatePublicDirectory(directory, new Set()), /Unexpected public asset/)
   assert.equal(fs.readFileSync(path.join(directory, 'private.epub'), 'utf8'), 'test fixture')
+})
+test('build safety validates site origin, dist whitelist and private output guard', t => {
+  assert.equal(resolveSiteOrigin('https://shelf.szoxidy.com/').href, 'https://shelf.szoxidy.com/')
+  for (const invalid of ['http://shelf.szoxidy.com/', 'https://shelf.szoxidy.com/sub/', 'https://user@shelf.szoxidy.com/', 'https://shelf.szoxidy.com/?a=1']) {
+    assert.throws(() => resolveSiteOrigin(invalid), /bare HTTPS origin/)
+  }
+  assert.equal(isAllowedDistFile('assets/index-Abc123.js'), true)
+  assert.equal(isAllowedDistFile('assets/pdf/wasm/jbig2_nowasm_fallback.js'), true)
+  assert.equal(isAllowedDistFile('assets/reader-serif-RkdLuyfy.woff2'), true)
+  assert.equal(isAllowedDistFile('covers/book-0123456789abcd.webp'), true)
+  assert.equal(isAllowedDistFile('assets/index.js.map'), false)
+  assert.equal(isAllowedDistFile('private.epub'), false)
+  assert.throws(() => assertNoPrivateOutput(['index.html', 'assets/book.epub']), /private file/)
+
+  const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-dist-test-'))
+  t.after(() => { fs.rmSync(distDir, { recursive: true, force: true }) })
+  fs.writeFileSync(path.join(distDir, 'index.html'), '<!doctype html>')
+  validateDistDirectory(distDir)
+  fs.writeFileSync(path.join(distDir, 'unexpected.txt'), 'keep me')
+  assert.throws(() => validateDistDirectory(distDir), /Unexpected build file/)
+  assert.equal(fs.readFileSync(path.join(distDir, 'unexpected.txt'), 'utf8'), 'keep me')
 })

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ArrowLeftRight, Palette, LoaderCircle } from 'lucide-vue-next'
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { adjacentPdfPage, normalizePdfPage } from '../domain/reader-layout.ts'
+import { adjacentPdfPage, normalizePdfPage } from '../../domain/reader-layout.ts'
+import { openPdfDocument } from '../../infrastructure/pdf-runtime.ts'
+import { readStorage, storageKeys, writeStorage } from '../../storage/browser-storage.ts'
 
 const props = defineProps<{ file: Blob; bookId: string; night: boolean; spread: boolean }>()
 const emit = defineEmits<{ ready: []; rendered: [] }>()
@@ -22,13 +22,6 @@ const lastPage = computed(() => Math.min(pages.value, pageNumber.value + (props.
 const canPrev = computed(() => !busy.value && pageNumber.value > 1)
 const canNext = computed(() => !busy.value && lastPage.value < pages.value)
 
-// Vite serves the same local font/decoder assets in development and production.
-const cmaps = import.meta.glob<string>('/node_modules/pdfjs-dist/cmaps/*.bcmap', { eager: true, query: '?url', import: 'default' })
-const fonts = import.meta.glob<string>('/node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}', { eager: true, query: '?url', import: 'default' })
-const decoders = import.meta.glob<string>('/node_modules/pdfjs-dist/wasm/*.{wasm,js}', { eager: true, query: '?url', import: 'default' })
-const assetDirectory = (files: Record<string, string>) => new URL('.', new URL(Object.values(files)[0], location.href)).href
-GlobalWorkerOptions.workerSrc = workerUrl
-
 let pdf: PDFDocumentProxy | undefined
 let loadingTask: PDFDocumentLoadingTask | undefined
 let rendering: RenderTask[] = []
@@ -38,7 +31,9 @@ let version = 0
 let disposed = false
 
 async function renderPage() {
-  if (!pdf || !canvas.value || !secondCanvas.value || !viewport.value) return
+  cancelAnimationFrame(frame)
+  frame = 0
+  if (!pdf || !canvas.value || !secondCanvas.value || !viewport.value || disposed) return
   const current = ++version
   busy.value = true
   error.value = ''
@@ -48,14 +43,17 @@ async function renderPage() {
     await Promise.all(previous.map(task => task.promise.catch(cause => {
       if ((cause as Error).name !== 'RenderingCancelledException') throw cause
     })))
+    if (current !== version || disposed || !pdf || !viewport.value) return
     const numbers = lastPage.value > pageNumber.value ? [pageNumber.value, lastPage.value] : [pageNumber.value]
     const sheets = await Promise.all(numbers.map(number => pdf!.getPage(number)))
-    if (current !== version || disposed) return
+    if (current !== version || disposed || !viewport.value || !canvas.value || !secondCanvas.value) return
     const originals = sheets.map(page => page.getViewport({ scale: 1 }))
     const gap = sheets.length === 2 ? 16 : 0
-    const widthScale = (viewport.value.clientWidth - 32 - gap) / originals.reduce((sum, page) => sum + page.width, 0)
-    const pageScale = Math.min(widthScale, (viewport.value.clientHeight - 32) / Math.max(...originals.map(page => page.height)))
-    const scale = (fit.value === 'width' ? widthScale : pageScale) * zoom.value
+    const availableWidth = Math.max(120, viewport.value.clientWidth - 32 - gap)
+    const availableHeight = Math.max(120, viewport.value.clientHeight - 32)
+    const widthScale = availableWidth / originals.reduce((sum, page) => sum + page.width, 0)
+    const pageScale = Math.min(widthScale, availableHeight / Math.max(...originals.map(page => page.height)))
+    const scale = Math.max(0.1, (fit.value === 'width' ? widthScale : pageScale) * zoom.value)
     const ratio = Math.min(devicePixelRatio, 2)
     const canvases = [canvas.value, secondCanvas.value]
     rendering = sheets.map((page, index) => {
@@ -73,63 +71,79 @@ async function renderPage() {
     if (current === version && !disposed && (cause as Error).name !== 'RenderingCancelledException') {
       error.value = cause instanceof Error ? cause.message : '这一页无法显示'
     }
-  } finally { if (current === version && !disposed) { busy.value = false; emit('rendered') } }
+  } finally {
+    if (current === version && !disposed) {
+      busy.value = false
+      emit('rendered')
+    }
+  }
 }
+
 function scheduleRender() {
+  if (!pdf || disposed) return
   cancelAnimationFrame(frame)
   frame = requestAnimationFrame(() => { void renderPage() })
 }
-function resize(delta: number) { zoom.value = Math.max(.5, Math.min(3, zoom.value + delta)) }
+
+function resize(delta: number) {
+  zoom.value = Math.max(.5, Math.min(3, zoom.value + delta))
+}
+
 function turn(direction: 'next' | 'prev') {
   if (direction === 'next' ? !canNext.value : !canPrev.value) return
   pageNumber.value = adjacentPdfPage(pageNumber.value, pages.value, props.spread, direction)
   viewport.value?.scrollTo(0, 0)
 }
+
 function canScrollWheel(event: WheelEvent) {
-  const element = viewport.value!
+  const element = viewport.value
+  if (!element) return false
   if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && element.scrollWidth > element.clientWidth + 1) return true
   return event.deltaY < 0 ? element.scrollTop > 1 : element.scrollTop + element.clientHeight < element.scrollHeight - 1
 }
-defineExpose({ turn, canScrollWheel })
+
 function jump(event: Event) {
   const input = event.target as HTMLInputElement
   pageNumber.value = normalizePdfPage(input.value, pages.value)
   input.value = String(pageNumber.value)
 }
+
+defineExpose({ turn, canScrollWheel })
+
 watch([pageNumber, zoom, fit, () => props.spread], scheduleRender, { flush: 'post' })
 watch(pageNumber, value => {
-  try { localStorage.setItem(`shelf-pdf-page-${props.bookId}`, String(value)) }
-  catch { /* The current PDF remains readable without saved progress. */ }
+  if (pages.value > 0) writeStorage(storageKeys.pdfPage(props.bookId), String(value))
 })
+
 onMounted(async () => {
   observer = new ResizeObserver(scheduleRender)
-  observer.observe(viewport.value!)
+  if (viewport.value) observer.observe(viewport.value)
   try {
-    loadingTask = getDocument({
-      data: new Uint8Array(await props.file.arrayBuffer()),
-      cMapUrl: assetDirectory(cmaps),
-      cMapPacked: true,
-      standardFontDataUrl: assetDirectory(fonts),
-      wasmUrl: assetDirectory(decoders),
-      useSystemFonts: true,
-    })
+    const bytes = new Uint8Array(await props.file.arrayBuffer())
+    if (disposed) return
+    loadingTask = openPdfDocument(bytes)
     pdf = await loadingTask.promise
     if (disposed) return
     pages.value = pdf.numPages
-    try { pageNumber.value = normalizePdfPage(localStorage.getItem(`shelf-pdf-page-${props.bookId}`), pages.value) }
-    catch { /* Start at the first page when storage is unavailable. */ }
+    pageNumber.value = normalizePdfPage(readStorage(storageKeys.pdfPage(props.bookId)), pages.value)
     await nextTick()
     await renderPage()
-    if (!error.value) emit('ready')
+    if (!error.value && !disposed) emit('ready')
   } catch (cause) {
-    if (!disposed) { error.value = cause instanceof Error ? cause.message : 'PDF 无法打开'; busy.value = false }
+    if (!disposed) {
+      error.value = cause instanceof Error ? cause.message : 'PDF 无法打开'
+      busy.value = false
+    }
   }
 })
+
 onBeforeUnmount(() => {
-  disposed = true; version++
+  disposed = true
+  version++
   observer?.disconnect()
   cancelAnimationFrame(frame)
   rendering.forEach(task => task.cancel())
+  pdf = undefined
   void loadingTask?.destroy()
 })
 </script>
@@ -153,7 +167,7 @@ onBeforeUnmount(() => {
       <button class="icon-button" aria-label="PDF 上一页" title="上一页" :disabled="!canPrev" @click="turn('prev')"><ChevronLeft :size="22" /></button>
       <label class="pdf-page-input">
         <input :value="pageNumber" type="number" min="1" :max="pages" aria-label="PDF 页码" :disabled="busy || !pages" @change="jump" @keydown.enter.prevent="jump">
-          <span v-if="lastPage > pageNumber">– {{ lastPage }}</span>
+        <span v-if="lastPage > pageNumber">– {{ lastPage }}</span>
       </label>
       <button class="icon-button" aria-label="PDF 下一页" title="下一页" :disabled="!canNext" @click="turn('next')"><ChevronRight :size="22" /></button>
     </footer>

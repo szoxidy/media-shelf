@@ -9,3 +9,28 @@ export const readerThemes = {
 
 export type ReaderTheme = keyof typeof readerThemes
 
+export function readerThemeVariables(themeKey: ReaderTheme, titleFont: string) {
+  const palette = readerThemes[themeKey]
+  return {
+    '--paper': palette.paper,
+    '--reader-canvas': palette.canvas,
+    '--reader-ink': palette.ink,
+    '--reader-muted': palette.muted,
+    '--reader-control': palette.control,
+    '--reader-accent': palette.accent,
+    '--reader-title-font': titleFont,
+    'color-scheme': palette.dark ? 'dark' : 'light',
+  } as const
+}
+
+export function buildEpubThemeStyles(themeKey: ReaderTheme) {
+  const theme = readerThemes[themeKey]
+  const body = `body.${themeKey}`
+  return {
+    [body]: { color: `${theme.ink} !important`, background: `${theme.paper} !important` },
+    [`:root ${body} :is(p, div, span, section, article, li, dd, dt, h1, h2, h3, h4, h5, h6, blockquote, td, th, figcaption, font)`]: { color: 'inherit !important' },
+    [`:root ${body} :is(p, div, span, section, article, blockquote, td, th)`]: { background: 'transparent !important' },
+    [`${body} a, ${body} a *`]: { color: `${theme.accent} !important` },
+    [`${body}::selection, ${body} *::selection`]: { background: `${theme.control} !important`, color: `${theme.ink} !important` },
+  }
+}

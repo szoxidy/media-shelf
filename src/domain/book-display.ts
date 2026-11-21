@@ -1,5 +1,5 @@
 import type { MediaItem } from './library.ts'
-import type { PrivateBook } from './private-books.ts'
+import type { PrivateBook } from './ebook-file.ts'
 
 export const normalizeBookText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
@@ -65,4 +65,11 @@ export function preferredCopy(editions: BookEdition[], entryId: string): Private
   const linked = available.filter(book => book.entryId === entryId)
   const candidates = linked.length ? linked : available
   return candidates.sort((a, b) => b.addedAt.localeCompare(a.addedAt) || a.id.localeCompare(b.id))[0]
+}
+
+export function filterBookEditions(editions: BookEdition[], options: { query: string; includeTrashed: boolean }) {
+  const search = normalizeBookText(options.query)
+  return editions
+    .filter(({ book, title }) => (options.includeTrashed || !book.trashed) && normalizeBookText(`${book.filename} ${title}`).includes(search))
+    .sort((first, second) => first.title.localeCompare(second.title, 'zh-Hans-CN'))
 }

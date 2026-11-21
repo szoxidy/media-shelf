@@ -7,6 +7,8 @@ export interface ReadingDay {
   updatedAt: number
 }
 
+export type ReadingSummary = ReturnType<typeof summarizeReading>
+
 export function summarizeReading(records: ReadingDay[]) {
   const byDay = new Map<string, { milliseconds: number; records: ReadingDay[] }>()
   const byBook = new Map<string, { milliseconds: number; lastRead: number }>()

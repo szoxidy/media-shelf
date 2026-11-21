@@ -1,8 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ReadingClock, localDay, splitReadingInterval, readingDuration, summarizeReading } from '../src/domain/reading.ts'
-import { adjacentPdfPage, normalizePdfPage, usesDoublePage } from '../src/domain/reader-layout.ts'
+import { adjacentPdfPage, formatEpubPageRange, normalizePdfPage, safeChapterProgress, usesDoublePage } from '../src/domain/reader-layout.ts'
 import { WheelPagination } from '../src/domain/reader-gestures.ts'
+import {
+  buildReadingCalendarPeriods,
+  defaultSelectedDayForYear,
+  monthsPerCalendarPeriod,
+  readingHeatLevel,
+  shiftCalendarDay,
+} from '../src/domain/reading-calendar.ts'
 
 test('阅读统计按原文件和日期累计，文件移出后历史仍计入总时长', () => {
   const records = [
@@ -87,4 +94,43 @@ test('cross-midnight reading is assigned to the correct local calendar days', ()
     { day: '2026-11-16', milliseconds: 20_000 },
   ])
   assert.equal(localDay(new Date(2026, 0, 1, 0, 1).getTime()), '2026-01-01')
+})
+
+test('阅读热力图按年份与阈值分段，日期移动不越过当年或今天', () => {
+  assert.deepEqual(
+    [0, 1, 1_800_000, 3_600_000, 7_200_000].map(readingHeatLevel),
+    [0, 1, 2, 3, 4],
+  )
+  assert.deepEqual([900, 600, 390].map(monthsPerCalendarPeriod), [12, 6, 4])
+  assert.equal(defaultSelectedDayForYear(2026, '2026-11-21'), '2026-11-21')
+  assert.equal(defaultSelectedDayForYear(2025, '2026-11-21'), '2025-12-31')
+  assert.equal(shiftCalendarDay('2026-11-21', 1, 2026, '2026-11-21'), null)
+  assert.equal(shiftCalendarDay('2026-01-01', -1, 2026, '2026-11-21'), null)
+  assert.equal(shiftCalendarDay('2026-11-21', -7, 2026, '2026-11-21'), '2026-11-14')
+
+  const periods = buildReadingCalendarPeriods(
+    2026,
+    12,
+    new Map([['2026-11-20', { milliseconds: 3_600_000 }]]),
+    '2026-11-21',
+  )
+  assert.equal(periods.length, 1)
+  const realDays = periods[0].cells.filter(cell => !cell.empty)
+  assert.equal(realDays.length, 365)
+  const nov20 = realDays.find(cell => cell.day === '2026-11-20')
+  const nov22 = realDays.find(cell => cell.day === '2026-11-22')
+  assert.equal(nov20?.level, 3)
+  assert.equal(nov20?.future, false)
+  assert.equal(nov22?.future, true)
+})
+
+test('EPUB 页码范围与章节进度在单双页和零总页边界下保持稳定', () => {
+  assert.equal(formatEpubPageRange(3, 4, true, true), '3 – 4')
+  assert.equal(formatEpubPageRange(3, 4, false, true), '3')
+  assert.equal(formatEpubPageRange(3, 3, true, true), '3')
+  assert.equal(formatEpubPageRange(3, 4, true, false), '3')
+  assert.equal(safeChapterProgress(5, 10), 0.5)
+  assert.equal(safeChapterProgress(12, 10), 1)
+  assert.equal(safeChapterProgress(1, 0), 0)
+  assert.equal(safeChapterProgress(Number.NaN, 10), 0)
 })

@@ -1,0 +1,296 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Columns2, List, LoaderCircle, Moon, Palette, PanelLeft, Pause, Sun, Type } from 'lucide-vue-next'
+import { bookCatalog } from '../catalog.ts'
+import ReaderAnnotationPopover from '../components/reader/ReaderAnnotationPopover.vue'
+import ReaderSettingsPanel from '../components/reader/ReaderSettingsPanel.vue'
+import ReaderTocPanel from '../components/reader/ReaderTocPanel.vue'
+import { useEpubReader } from '../composables/useEpubReader.ts'
+import { useReaderMotion } from '../composables/useReaderMotion.ts'
+import { useReaderPreferences } from '../composables/useReaderPreferences.ts'
+import { useReadingSession } from '../composables/useReadingSession.ts'
+import { formatPageTitle } from '../config/site.ts'
+import type { PrivateBook } from '../domain/ebook-file.ts'
+import { WheelPagination } from '../domain/reader-gestures.ts'
+import { usesDoublePage } from '../domain/reader-layout.ts'
+import type { PageLayout } from '../domain/reader-layout.ts'
+import { formatReadingText } from '../domain/reader-text.ts'
+import { readingDuration, readingDurationParts } from '../domain/reading.ts'
+import { getPrivateBook } from '../storage/private-books.ts'
+
+const PdfDocument = defineAsyncComponent(() => import('../components/reader/PdfDocument.vue'))
+
+const route = useRoute()
+const router = useRouter()
+const file = ref<PrivateBook | null>(null)
+const bookLoading = ref(true)
+const bookError = ref('')
+const pdfReady = ref(false)
+const host = ref<HTMLElement>()
+const stage = ref<HTMLElement>()
+const pdfReader = ref<InstanceType<typeof PdfDocument>>()
+const stageWidth = ref(0)
+const tocOpen = ref(false)
+const settingsOpen = ref(false)
+const settingsTab = ref<'type' | 'theme'>('type')
+
+const {
+  preferences,
+  lineHeightPercent,
+  weightChoices,
+  readerTheme,
+  palette,
+  appearance,
+  updatePreferences,
+  toggleTheme,
+  followSystem,
+  resetPreferences,
+  useComfortableTypography,
+} = useReaderPreferences()
+
+const title = computed(() => file.value ? bookCatalog.describe(file.value).title : '阅读')
+const headingTitle = computed(() => formatReadingText(title.value, preferences.value).text)
+const doublePage = computed(() => usesDoublePage(
+  preferences.value.pages,
+  stageWidth.value,
+  file.value?.format === 'pdf' ? 'paginated' : preferences.value.flow,
+))
+
+watch(title, value => { document.title = formatPageTitle(value) }, { immediate: true })
+watch(() => file.value?.format, format => {
+  if (format === 'pdf') settingsTab.value = 'theme'
+})
+
+const wheel = new WheelPagination()
+const { changeLayout } = useReaderMotion(() => stage.value)
+const layoutWaiters = new Set<() => void>()
+function finishLayout() {
+  layoutWaiters.forEach(resolve => resolve())
+  layoutWaiters.clear()
+}
+
+function closePanels() {
+  settingsOpen.value = false
+  tocOpen.value = false
+  epub.clearAnnotation()
+}
+
+function dismissPanels(event: PointerEvent) {
+  if (!(event.target as Element | null)?.closest?.('.reader-settings, .reader-toc, .reader-annotation, [data-reader-trigger]')) {
+    closePanels()
+  }
+}
+
+const epub = useEpubReader({
+  file,
+  host,
+  preferences,
+  readerTheme,
+  doublePage,
+  onActivity: () => readingActivity(),
+  onKeydown: readKey,
+  onWheel: readWheel,
+  onDismissPanels: closePanels,
+  onAnnotationOpen: () => { settingsOpen.value = false; tocOpen.value = false },
+  onLayoutSettled: finishLayout,
+})
+
+const readerReady = computed(() => file.value?.format === 'pdf' ? pdfReady.value : epub.ready.value)
+const isLoading = computed(() => bookLoading.value || (file.value?.format === 'epub' && epub.loading.value))
+const activeError = computed(() => bookError.value || epub.error.value)
+const { elapsed: sessionTime, paused: timerPaused, error: timerError, activity: readingActivity } =
+  useReadingSession(computed(() => file.value?.id || null), readerReady)
+const timerParts = computed(() => readingDurationParts(sessionTime.value))
+
+let loadToken = 0
+async function loadBook(bookId: string) {
+  const current = ++loadToken
+  file.value = null
+  pdfReady.value = false
+  bookError.value = ''
+  tocOpen.value = false
+  settingsOpen.value = false
+  finishLayout()
+  bookLoading.value = true
+  try {
+    const stored = await getPrivateBook(bookId)
+    if (current !== loadToken) return
+    if (!stored) bookError.value = '此浏览器还没有这本书，请先导入。'
+    else if (stored.trashed) bookError.value = '这本书已移出，请先在电子书架恢复。'
+    else file.value = stored
+  } catch (cause) {
+    if (current === loadToken) bookError.value = cause instanceof Error ? cause.message : '电子书无法读取'
+  } finally {
+    if (current === loadToken) bookLoading.value = false
+  }
+}
+
+watch(() => String(route.params.bookId || ''), bookId => { void loadBook(bookId) }, { immediate: true })
+
+function leaveReader() {
+  if (router.options.history.state.back) router.back()
+  else void router.replace({ name: 'library' })
+}
+
+function setPages(pages: PageLayout) {
+  if (preferences.value.pages === pages) return
+  const currentFlow = file.value?.format === 'pdf' ? 'paginated' : preferences.value.flow
+  const changesSpread = usesDoublePage(pages, stageWidth.value, currentFlow) !== doublePage.value
+  if (!changesSpread || !readerReady.value) {
+    updatePreferences({ pages })
+    return
+  }
+  void changeLayout(async () => {
+    const settled = new Promise<void>(resolve => layoutWaiters.add(resolve))
+    updatePreferences({ pages })
+    await settled
+  })
+}
+
+function togglePages() {
+  setPages(doublePage.value ? 'single' : 'double')
+}
+
+function toggleToc() {
+  tocOpen.value = !tocOpen.value
+  settingsOpen.value = false
+  epub.clearAnnotation()
+}
+
+function toggleSettings() {
+  settingsOpen.value = !settingsOpen.value
+  tocOpen.value = false
+  epub.clearAnnotation()
+  if (file.value?.format !== 'epub') settingsTab.value = 'theme'
+}
+
+async function selectChapter(href: string) {
+  if (await epub.navigate(href)) tocOpen.value = false
+}
+
+async function turn(direction: 'next' | 'prev') {
+  epub.clearAnnotation()
+  if (file.value?.format === 'pdf') {
+    pdfReader.value?.turn(direction)
+    return
+  }
+  await epub.turn(direction)
+}
+
+function readKey(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    closePanels()
+    return
+  }
+  if (tocOpen.value || settingsOpen.value || epub.annotation.value || (event.target as Element | null)?.closest?.('input, select, textarea, [contenteditable="true"]')) return
+  if (['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown'].includes(event.key)) {
+    event.preventDefault()
+    void turn(['ArrowLeft', 'PageUp'].includes(event.key) ? 'prev' : 'next')
+  }
+}
+
+function readWheel(event: WheelEvent) {
+  if (!readerReady.value || event.ctrlKey || event.metaKey || tocOpen.value || settingsOpen.value) return
+  if (file.value?.format === 'epub' && preferences.value.flow !== 'paginated') return
+  if (file.value?.format === 'pdf' && pdfReader.value?.canScrollWheel(event)) return
+  event.preventDefault()
+  readingActivity()
+  const dominant = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX
+  const delta = dominant * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? (stage.value?.clientHeight || 0) : 1)
+  const direction = wheel.push(delta, performance.now())
+  if (direction) void turn(direction)
+}
+
+let stageObserver: ResizeObserver | undefined
+let lastStageWidth = 0
+let lastStageHeight = 0
+
+onMounted(() => {
+  window.addEventListener('keydown', readKey)
+  if (stage.value) {
+    lastStageWidth = Math.round(stage.value.clientWidth)
+    lastStageHeight = Math.round(stage.value.clientHeight)
+    stageWidth.value = stage.value.clientWidth
+    stageObserver = new ResizeObserver(entries => {
+      const rect = entries[0]?.contentRect
+      if (!rect) return
+      const width = Math.round(rect.width)
+      const height = Math.round(rect.height)
+      if (width === lastStageWidth && height === lastStageHeight) return
+      lastStageWidth = width
+      lastStageHeight = height
+      epub.clearAnnotation()
+      stageWidth.value = rect.width
+      if (file.value?.format === 'epub') epub.scheduleLayout()
+    })
+    stageObserver.observe(stage.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  loadToken++
+  window.removeEventListener('keydown', readKey)
+  stageObserver?.disconnect()
+  finishLayout()
+})
+</script>
+
+<template>
+  <main class="reader-view" :data-reader-theme="readerTheme" :data-reader-font="preferences.font" :style="appearance" aria-labelledby="reader-title" @pointerdown.capture="dismissPanels">
+    <div class="reader-shell" :style="{ '--reader-margin': `${preferences.margin}px` }" @pointerdown.passive="readingActivity" @scroll.capture.passive="readingActivity">
+      <header class="reader-heading">
+        <button class="icon-button reader-back" aria-label="返回" title="返回" @click="leaveReader"><ArrowLeft :size="18" :stroke-width="1.5" /></button>
+        <h1 id="reader-title">{{ headingTitle }}</h1>
+        <button v-if="file" class="reader-timer" :aria-label="timerPaused ? '开始阅读计时' : '暂停阅读计时'" :data-tooltip="timerError || `本次 ${readingDuration(sessionTime)}，${timerPaused ? '点击继续' : '点击暂停'}`" :aria-pressed="!timerPaused" @click="timerPaused = !timerPaused">
+          <Pause v-if="timerPaused" :size="14" /><Clock3 v-else :size="14" /><span v-for="part in timerParts" :key="part.unit" class="reader-time-part"><b>{{ part.value }}</b><small>{{ part.unit }}</small></span>
+        </button>
+        <button v-if="file && stageWidth >= 760" class="icon-button reader-layout-button" :aria-label="doublePage ? '切换为单页' : '切换为双页'" :title="doublePage ? '单页' : '双页'" :disabled="file.format === 'epub' && preferences.flow !== 'paginated'" @click="togglePages"><PanelLeft v-if="doublePage" :size="19" /><Columns2 v-else :size="19" /></button>
+      </header>
+
+      <p v-if="isLoading" class="reader-message"><LoaderCircle class="spin" :size="18" />正在打开…</p>
+      <div v-if="activeError" class="reader-message form-error" role="alert">
+        <span>{{ activeError }}</span>
+        <RouterLink v-if="!file" class="text-button" to="/library">前往电子书架</RouterLink>
+      </div>
+
+      <ReaderTocPanel :open="tocOpen" :items="epub.flatToc.value" :current-chapter="epub.currentChapter.value" :chapter-progress="epub.chapterProgress.value" @close="tocOpen = false" @select="selectChapter" />
+
+      <div ref="stage" class="reader-stage" :class="{ 'reader-stage--double': doublePage, 'reader-stage--opening': !readerReady }" :aria-busy="!readerReady || epub.reflowing.value" @wheel="readWheel">
+        <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--prev" aria-label="左侧上一页" title="上一页 ←" :disabled="!readerReady || epub.turning.value || epub.atStart.value" @click="turn('prev')"><ChevronLeft :size="24" /></button>
+        <PdfDocument v-if="file?.format === 'pdf'" ref="pdfReader" :key="file.id" :file="file.blob" :book-id="file.id" :night="palette.dark" :spread="doublePage" @ready="pdfReady = true" @rendered="finishLayout" />
+        <div v-show="file?.format === 'epub'" class="reader-page" @pointerdown="settingsOpen = false; tocOpen = false"><div ref="host" class="epub-viewer"></div></div>
+        <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--next" aria-label="右侧下一页" title="下一页 →" :disabled="!readerReady || epub.turning.value || epub.atEnd.value" @click="turn('next')"><ChevronRight :size="24" /></button>
+      </div>
+
+      <ReaderAnnotationPopover :annotation="epub.annotation.value" @close="epub.clearAnnotation()" />
+
+      <ReaderSettingsPanel
+        v-model:tab="settingsTab"
+        :open="settingsOpen"
+        :format="file?.format"
+        :stage-width="stageWidth"
+        :preferences="preferences"
+        :line-height-percent="lineHeightPercent"
+        :weight-choices="weightChoices"
+        @close="settingsOpen = false"
+        @reset="resetPreferences(stageWidth)"
+        @comfortable="useComfortableTypography(stageWidth)"
+        @update-preferences="updatePreferences"
+        @follow-system="followSystem"
+        @set-pages="setPages"
+      />
+
+      <footer v-if="file" class="reader-bottom-bar">
+        <button v-if="file.format === 'epub'" class="icon-button" data-reader-trigger aria-label="目录" title="目录" :aria-expanded="tocOpen" @click="toggleToc"><List :size="21" /></button>
+        <div v-if="file.format === 'epub'" class="reader-pagination">
+          <button class="icon-button" aria-label="上一页" title="上一页" :disabled="!readerReady || epub.turning.value || epub.atStart.value" @click="turn('prev')"><ChevronLeft :size="18" :stroke-width="1.5" /></button>
+          <span aria-label="章节页码">{{ epub.position.value }}</span>
+          <button class="icon-button" aria-label="下一页" title="下一页" :disabled="!readerReady || epub.turning.value || epub.atEnd.value" @click="turn('next')"><ChevronRight :size="18" :stroke-width="1.5" /></button>
+        </div>
+        <button class="icon-button" :aria-label="palette.dark ? '日间阅读' : '夜间阅读'" :title="palette.dark ? '日间' : '夜间'" @click="toggleTheme"><Sun v-if="palette.dark" :size="19" /><Moon v-else :size="19" /></button>
+        <button class="icon-button" data-reader-trigger aria-label="阅读设置" title="阅读设置" :aria-expanded="settingsOpen" @click="toggleSettings"><Type v-if="file.format === 'epub'" :size="22" /><Palette v-else :size="21" /></button>
+      </footer>
+    </div>
+  </main>
+</template>

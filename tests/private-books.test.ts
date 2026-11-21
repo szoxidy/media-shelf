@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { getPrivateBook, importPrivateBook, setTrashed } from '../src/domain/private-books.ts'
+import { getPrivateBook, importPrivateBook, setTrashed } from '../src/storage/private-books.ts'
 
 test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
   const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
