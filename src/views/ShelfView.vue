@@ -185,7 +185,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
             <button v-else class="text-button" @click="update({ demo: true })">查看示例</button>
           </div>
         </section>
-        <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="filters.demo ? '回到真实收藏' : '体验示例书影音'" title="示例" @click="selectKind('all', !filters.demo)"><FlaskConical :size="16" /></button></footer>
+        <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="filters.demo ? '退出示例' : '查看示例'" title="示例" @click="selectKind('all', !filters.demo)"><FlaskConical :size="16" /></button></footer>
       </div>
     </main>
 
@@ -194,9 +194,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
       <div class="about-copy">
         <BookOpen :size="30" />
         <h2>{{ siteConfig.name }}</h2>
-        <p>{{ siteConfig.owner }} 的藏书、片单与随手写下的感想。</p>
-        <p>电子书与新标记仅存于当前浏览器，请保留原文件。清除网站数据或更换设备后，需要重新导入。</p>
-        <p>代码采用 MIT 许可，作品与封面保留各自权利。</p>
+        <p>{{ siteConfig.owner }} 的书影音收藏与随手感想。</p>
+        <p>导入的电子书与本地记录仅留在当前设备。</p>
         <a class="text-button" :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">
           {{ siteConfig.owner }} 的博客<ArrowUpRight :size="15" />
         </a>

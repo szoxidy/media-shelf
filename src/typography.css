@@ -24,7 +24,7 @@
 .detail-copy h2, .about-copy h2 { font-size: 25px; font-weight: 600; }
 .detail-subtitle, .detail-author, .detail-section h3, .record-form, .detail-section > p, .detail-section details p, .about-copy p { font-size: 13px; }
 .detail-publication, .detail-kicker, .detail-tags, .detail-links, .review-empty, .checkbox-label, .review-spoiler > summary { font-size: 12px; }
-.detail-section > small, .record-form__footer small, .example-pill { font-size: 11px; }
+.record-form__footer small, .example-pill { font-size: 11px; }
 .detail-rating { font-size: 17px; }
 .detail-rating small { font-size: 11px; }
 .private-header h1 { font-size: 23px; font-weight: 500; }

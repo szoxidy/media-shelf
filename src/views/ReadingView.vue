@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
         <summary>最近翻阅<small>{{ recentBooks.length }} 本</small><ChevronDown :size="15" /></summary>
         <button v-for="entry in recentBooks" :key="entry.book.id" class="journal-book-row" :disabled="entry.book.trashed" @click="read(entry.book.id)"><CoverImage v-if="entry.item" :item="entry.item" /><BookOpen v-else :size="20" /><span>{{ entry.title }}</span><small>{{ readingDuration(entry.time) }}</small><ArrowUpRight :size="16" /></button>
       </details>
-      <footer class="journal-footer"><span title="仅记录本机前台阅读，闲置 5 分钟后暂停"><LockKeyhole :size="12" />仅本机</span><button @click="router.push({ name: 'library' })">电子书<ArrowUpRight :size="13" /></button></footer>
+      <footer class="journal-footer"><span><LockKeyhole :size="12" />记录存本机</span><button @click="router.push({ name: 'library' })">电子书<ArrowUpRight :size="13" /></button></footer>
     </div>
   </main></div>
 </template>

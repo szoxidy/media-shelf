@@ -15,6 +15,6 @@ watch(() => props.item.cover, () => { failed.value = false })
       <svg v-if="frame?.crop" class="cover-crop" :viewBox="frame.crop.join(' ')" preserveAspectRatio="xMidYMid slice" role="img" :aria-label="`《${item.title}》封面`"><image :href="safePublicUrl(item.cover)" :width="frame.source![0]" :height="frame.source![1]" @error="failed = true" /></svg>
       <img v-else :src="safePublicUrl(item.cover)" :alt="`《${item.title}》封面`" :style="{ objectPosition: frame?.position }" :loading="eager ? 'eager' : 'lazy'" decoding="async" @error="failed = true">
     </template>
-    <template v-else><BookOpen v-if="item.kind === 'book'" :size="27" /><Clapperboard v-else :size="27" /><span>{{ item.title }}</span><small>封面待补充</small></template>
+    <template v-else><BookOpen v-if="item.kind === 'book'" :size="27" /><Clapperboard v-else :size="27" /><span>{{ item.title }}</span></template>
   </div>
 </template>

@@ -229,7 +229,6 @@ button, a { touch-action: manipulation; }
 .card-cover-button .cover-art { filter: drop-shadow(4px 9px 7px #17202d23); transition: transform .4s var(--ease), filter .4s; transform-origin: left center; }
 .card-cover-button:hover .cover-art { transform: translateY(-6px) rotateY(-8deg); filter: drop-shadow(8px 14px 10px #17202d30); }
 .cover-art--fallback { padding: 15px; border-radius: 4px; gap: 12px; text-align: center; color: var(--accent); background: var(--accent-soft); }
-.cover-art--fallback small { color: var(--muted); }
 .cover-open { position: absolute; right: 2px; bottom: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--accent); background: var(--surface); opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .3s var(--ease); }
 .card-cover-button:hover .cover-open, .card-cover-button:focus-visible .cover-open { opacity: 1; transform: none; }
 .card-copy { padding: 10px 5px 0; text-align: center; }
@@ -290,7 +289,6 @@ button, a { touch-action: manipulation; }
 .detail-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .detail-section h3 { margin-bottom: 12px; }
 .detail-section > p, .detail-section details p { color: var(--subtle); line-height: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
-.detail-section > small { display: block; color: var(--muted); line-height: 1.8; margin-top: 12px; }
 .section-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
 .section-heading h3 { margin-bottom: 0; }
 .review-spoiler > summary { color: var(--accent); cursor: pointer; padding: 10px 0; }

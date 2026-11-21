@@ -28,13 +28,13 @@ function save() {
     <div v-if="item" class="detail-layout">
       <aside class="detail-aside"><CoverImage :item="item" eager /><button v-if="item.kind === 'book'" class="button button--primary" @click="emit('private', item)"><BookOpen :size="17" />阅读</button></aside>
       <div class="detail-copy">
-        <div class="detail-kicker"><span>{{ kindLabels[item.kind] }}</span><span v-if="demo" class="example-pill">示例</span><span v-if="local" class="example-pill">本机标记</span></div>
+        <div class="detail-kicker"><span>{{ kindLabels[item.kind] }}</span><span v-if="demo" class="example-pill">示例</span><span v-if="local" class="example-pill">本地记录</span></div>
         <h2>{{ item.title }}</h2><p v-if="item.subtitle" class="detail-subtitle">{{ item.subtitle }}</p>
-        <p class="detail-author">{{ item.creator || '作者信息待补充' }}</p>
+        <p v-if="item.creator" class="detail-author">{{ item.creator }}</p>
         <p v-if="item.publisher || item.year" class="detail-publication">{{ [item.publisher, item.year].filter(Boolean).join(' / ') }}</p>
         <div class="detail-state"><span class="status-label" :class="`status-label--${item.status}`"><span></span>{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span></div>
         <div class="detail-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
-        <section class="detail-section"><h3>简介</h3><p>{{ item.summary || '暂无简介' }}</p><small v-if="item.metadataSource">{{ item.metadataSource }}</small></section>
+        <section v-if="item.summary" class="detail-section"><h3>简介</h3><p>{{ item.summary }}</p></section>
         <section class="detail-section detail-review"><div class="section-heading"><h3>{{ item.kind === 'book' ? '札记' : '感想' }}</h3><button class="text-button" @click="editing = !editing"><PencilLine :size="14" />{{ editing ? '收起' : '写感想' }}</button></div>
           <Transition name="record-editor" mode="out-in">
             <div v-if="!editing">
@@ -47,7 +47,7 @@ function save() {
               <label class="record-form__full">感想<textarea v-model="draft.review" rows="5" placeholder="留下一点想法。" maxlength="20000"></textarea></label>
               <label class="checkbox-label record-form__full"><input v-model="draft.spoiler" type="checkbox">包含剧透</label>
               <p v-if="saveError" class="form-error record-form__full" role="alert">{{ saveError }}</p>
-              <div class="record-form__footer"><small>仅保存在当前浏览器</small><button class="button button--primary" type="submit"><Save :size="15" />保存</button></div>
+              <div class="record-form__footer"><small>仅保存于本机</small><button class="button button--primary" type="submit"><Save :size="15" />保存</button></div>
             </form>
           </Transition>
         </section>

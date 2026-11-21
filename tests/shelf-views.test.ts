@@ -64,3 +64,17 @@ test('卡片与详情都把剧透正文放在默认收起的披露控件内，�
     assert.ok(visible.includes(item.review!) && !visible.includes('<details'), name)
   }
 })
+test('详情与封面回退不向访客暴露内部元数据来源或待补充占位文案', async () => {
+  const item: MediaItem = {
+    id: 'sample-clean',
+    kind: 'book',
+    status: 'unmarked',
+    title: '无作者无封面样书',
+    tags: [],
+    metadataSource: '用户提供的电子书内嵌元数据；简介为本站导读整理',
+  }
+  const { default: MediaDetail } = await server.ssrLoadModule('/src/components/MediaDetail.vue')
+  const context: { teleports?: Record<string, string> } = {}
+  const html = await renderToString(h(MediaDetail, { item }), context) + (context.teleports?.body ?? '')
+  assert.doesNotMatch(html, /用户提供|内嵌元数据|导读整理|待补充|暂无简介/)
+})
