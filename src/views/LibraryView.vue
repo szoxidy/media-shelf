@@ -50,6 +50,6 @@ async function upload(event: Event) {
         <div class="private-book-actions"><template v-if="!entry.book.trashed"><button class="icon-button" :aria-label="`下载 ${entry.title}`" title="下载" @click="downloadBlob(entry.book.blob, entry.book.filename)"><Download :size="16" /></button></template><button class="icon-button" :aria-label="`${entry.book.trashed ? '恢复' : '移出'} ${entry.title}`" :title="entry.book.trashed ? '恢复' : '移出'" @click="toggleTrashed(entry.book)"><ArchiveRestore v-if="entry.book.trashed" :size="16" /><Archive v-else :size="16" /></button></div>
       </article>
     </div>
-    <p class="private-footnote"><LockKeyhole :size="13" />仅当前浏览器 · 请保留原文件</p>
+    <p class="private-footnote"><LockKeyhole :size="13" />文件仅存本机，请保留原件</p>
   </main></div>
 </template>

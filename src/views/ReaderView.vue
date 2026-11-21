@@ -116,7 +116,7 @@ async function loadBook(bookId: string) {
   try {
     const stored = await getPrivateBook(bookId)
     if (current !== loadToken) return
-    if (!stored) bookError.value = '此浏览器还没有这本书，请先导入。'
+    if (!stored) bookError.value = '当前设备还没有这本书，请先导入。'
     else if (stored.trashed) bookError.value = '这本书已移出，请先在电子书架恢复。'
     else file.value = stored
   } catch (cause) {

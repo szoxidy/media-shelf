@@ -38,7 +38,7 @@ export function openDatabase(): Promise<IDBDatabase> {
 function transactionError(transaction: IDBTransaction, fallbackMessage: string) {
   return Error(
     transaction.error?.name === 'QuotaExceededError'
-      ? '浏览器空间不足，文件未保存。请保留原文件后整理存储。'
+      ? '本地存储空间不足，文件未能保存。'
       : fallbackMessage,
   )
 }

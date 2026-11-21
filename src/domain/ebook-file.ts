@@ -15,7 +15,13 @@ export const maxFileBytes = 100 * 1024 * 1024
 
 export function validateFileHeader(name: string, bytes: ArrayBuffer): EbookFormat {
   const format = name.split('.').pop()?.toLowerCase()
-  if (format !== 'pdf' && format !== 'epub') throw Error('请选择 EPUB 或 PDF；MOBI 需要先转换格式。')
+  if (format !== 'pdf' && format !== 'epub') {
+    throw Error(
+      format === 'mobi' || format === 'azw' || format === 'azw3'
+        ? '暂不支持 MOBI / AZW 格式，请先转换为 EPUB 或 PDF。'
+        : '暂仅支持 EPUB 或 PDF 格式。',
+    )
+  }
   if (!bytes.byteLength || bytes.byteLength > maxFileBytes) throw Error('文件应大于 0，且不超过 100 MB。')
   const header = new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 1024))
   const valid = format === 'pdf'
