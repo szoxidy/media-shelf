@@ -45,6 +45,12 @@ async function renderPage() {
     })))
     if (current !== version || disposed || !pdf || !viewport.value) return
     const numbers = lastPage.value > pageNumber.value ? [pageNumber.value, lastPage.value] : [pageNumber.value]
+    if (numbers.length === 1 && secondCanvas.value) {
+      secondCanvas.value.width = 0
+      secondCanvas.value.height = 0
+      secondCanvas.value.style.width = '0px'
+      secondCanvas.value.style.height = '0px'
+    }
     const sheets = await Promise.all(numbers.map(number => pdf!.getPage(number)))
     if (current !== version || disposed || !viewport.value || !canvas.value || !secondCanvas.value) return
     const originals = sheets.map(page => page.getViewport({ scale: 1 }))

@@ -49,8 +49,8 @@ pnpm dev
 ## 项目结构
 
 ```text
-data/                   # 公开书目 (media.json) 与独立示例数据 (examples.json)
-public/covers/          # 公开书目封面 (WebP，受构建白名单保护)
+data/                   # 公开选书 (public-books.json)、本机开发书目 (media.json) 与独立示例 (examples.json)
+public/covers/          # 本机开发书目的封面
 src/
   config/               # 站点名称、默认域名与主题色配置
   domain/               # 纯业务规则与模型（书目、筛选、推荐、排版、文字整理、计时与热力图）
@@ -67,7 +67,7 @@ vercel.json             # Vercel 静态部署、缓存与安全响应头配置
 
 ## 公开收藏、数据结构与隐私边界
 
-- `data/media.json` 保存可公开的书影音条目与封面声明，当前已整理 82 条图书及 82 张封面，阅读状态保持 `unmarked`（仅代表收录藏书，不虚构评分与感想）；`data/examples.json` 的 6 条示例严格隔离，不得混入真实收藏。
+- `pnpm build` 使用 `data/public-books.json`。选书提供独立导读、文字封面和外部原文入口。`pnpm dev` 使用 `data/media.json` 和 `public/covers/` 关联本机书目与电子书版本。`data/examples.json` 为独立示例。
 - 导入的电子书文件、文件名、关联关系及阅读记录仅存于当前浏览器来源（IndexedDB / `localStorage`），不会进入源码、仓库或构建产物。清除网站数据、更换浏览器/设备或切换访问域名后不会自动同步，请务必保留本地原文件。
 
 ```json

@@ -67,9 +67,9 @@ export function preferredCopy(editions: BookEdition[], entryId: string): Private
   return candidates.sort((a, b) => b.addedAt.localeCompare(a.addedAt) || a.id.localeCompare(b.id))[0]
 }
 
-export function filterBookEditions(editions: BookEdition[], options: { query: string; includeTrashed: boolean }) {
+export function filterBookEditions(editions: BookEdition[], options: { query: string; trashed: boolean }) {
   const search = normalizeBookText(options.query)
   return editions
-    .filter(({ book, title }) => (options.includeTrashed || !book.trashed) && normalizeBookText(`${book.filename} ${title}`).includes(search))
+    .filter(({ book, title }) => Boolean(book.trashed) === options.trashed && normalizeBookText(`${book.filename} ${title}`).includes(search))
     .sort((first, second) => first.title.localeCompare(second.title, 'zh-Hans-CN'))
 }

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 200">
+  <path fill="#e4e4c9" d="M0 0h140v200H0z"/>
+  <path fill="#344937" d="M0 0h9v200H0z"/>
+  <g fill="none" stroke="#486344" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M34 183c13-39 43-54 80-62M49 156c-7-15-8-28-3-42 14 11 16 23 9 35m12-9c-3-16 3-30 16-40 6 14 2 27-9 36m7-4c15-1 28 3 36 14-14 6-28 5-41-5m-18 10c18 1 25 10 29 22-15 0-28-6-32-16"/>
+    <path d="M41 171c-4-10-12-16-24-18 3 11 9 17 21 22M95 127c8-12 19-17 31-15-6 10-15 15-27 15"/>
+  </g>
+  <g fill="#293c2b" font-family="'Songti SC', SimSun, serif">
+    <text x="24" y="50" font-size="24" letter-spacing="2">人间</text>
+    <text x="24" y="79" font-size="24" letter-spacing="2">草木</text>
+    <text x="25" y="100" font-size="10" letter-spacing="1">汪曾祺</text>
+  </g>
+</svg>

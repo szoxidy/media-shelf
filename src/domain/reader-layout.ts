@@ -2,12 +2,22 @@ export type PageLayout = 'auto' | 'single' | 'double'
 
 export function comfortableTypography(width: number) {
   return {
-    fontSize: width <= 600 ? 19 : 20,
+    fontSize: width <= 600 ? 18 : 20,
     lineHeight: width <= 600 ? 1.75 : 1.8,
-    margin: width <= 360 ? 12 : width <= 600 ? 16 : 24,
+    margin: width <= 360 ? 16 : width <= 600 ? 20 : 48,
     fontWeight: 400,
     indent: true,
   }
+}
+
+export function effectiveReaderMargin(margin: number, viewportWidth: number, doublePage: boolean) {
+  const column = doublePage ? viewportWidth / 2 : viewportWidth
+  const maxMargin = column > 0 ? Math.max(12, Math.floor((column - 210) * 0.2)) : margin
+  return Math.max(12, Math.min(Math.round(margin), maxMargin))
+}
+
+export function epubColumnGap(margin: number, viewportWidth: number, doublePage: boolean) {
+  return effectiveReaderMargin(margin, viewportWidth, doublePage) * 2
 }
 
 export function usesDoublePage(layout: PageLayout, width: number, flow: string) {

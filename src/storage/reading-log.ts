@@ -1,11 +1,16 @@
+import type { ReadingInterval, ReadingDay } from '../domain/reading.ts'
 import { splitReadingInterval } from '../domain/reading.ts'
-import type { ReadingDay, ReadingInterval } from '../domain/reading.ts'
 import { runStoreRequest, runStoreTransaction } from './database.ts'
 
-export const listReadingDays = () => runStoreRequest<ReadingDay[]>('reading', 'readonly', store => store.getAll())
+let readingWriteQueue = Promise.resolve()
 
-export async function recordReadingTime(bookId: string, interval: ReadingInterval) {
-  await runStoreTransaction('reading', 'readwrite', store => {
+export async function listReadingDays() {
+  await readingWriteQueue
+  return runStoreRequest<ReadingDay[]>('reading', 'readonly', store => store.getAll())
+}
+
+export function recordReadingTime(bookId: string, interval: ReadingInterval) {
+  const write = readingWriteQueue.then(() => runStoreTransaction('reading', 'readwrite', store => {
     for (const { day, milliseconds } of splitReadingInterval(interval)) {
       const id = `${day}:${bookId}`
       const request = store.get(id)
@@ -16,9 +21,11 @@ export async function recordReadingTime(bookId: string, interval: ReadingInterva
           day,
           bookId,
           milliseconds: (previous?.milliseconds || 0) + milliseconds,
-          updatedAt: interval.end,
+          updatedAt: Math.max(previous?.updatedAt || 0, interval.end),
         } satisfies ReadingDay)
       }
     }
-  }, '阅读时长未能保存，请检查浏览器存储空间。')
+  }, '阅读时长未能保存，请检查浏览器存储空间。'))
+  readingWriteQueue = write.then(() => undefined, () => undefined)
+  return write
 }

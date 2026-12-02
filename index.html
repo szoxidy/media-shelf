@@ -8,6 +8,15 @@
   <title>书页与光影 · Szoxidy 的书影音</title>
   <link rel="canonical" href="https://shelf.szoxidy.com/">
   <link rel="icon" href="/src/icon.svg" type="image/svg+xml">
+  <script>
+    (() => {
+      let theme = null
+      try { theme = localStorage.getItem('shelf-theme') } catch {}
+      if (!theme) theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      document.documentElement.dataset.theme = theme
+      document.querySelector('meta[name="theme-color"]').setAttribute('content', theme === 'dark' ? '#1c1c1f' : '#f8f7f1')
+    })()
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </head>
 <body>

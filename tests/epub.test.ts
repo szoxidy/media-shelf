@@ -7,10 +7,14 @@ import {
   normalizeEpubNavigation,
   openLocalEpub,
   resolveActiveChapterHref,
+  resolveEpubLinkTarget,
+  serializeEpubCssRules,
+  resolveEpubSectionHref,
 } from '../src/domain/epub-source.ts'
 import { buildEpubThemeStyles } from '../src/domain/reader-appearance.ts'
 import { readerTypographyWeight } from '../src/domain/reader-fonts.ts'
 import { noteLabel, notePosition, noteTarget } from '../src/domain/reader-notes.ts'
+import { EpubTextFormatter, measureCfiOffsetInContents } from '../src/infrastructure/epub-dom.ts'
 
 test('note references resolve same-file, sibling and encoded cross-chapter targets inside the book', () => {
   assert.deepEqual(noteTarget('#note63n', 'Text/chapter1.xhtml'), { path: 'Text/chapter1.xhtml', id: 'note63n' })
@@ -21,6 +25,14 @@ test('note references resolve same-file, sibling and encoded cross-chapter targe
   assert.equal(noteTarget('javascript:alert(1)#note1', 'chapter.xhtml'), null)
   assert.equal(noteTarget('chapter2.xhtml', 'chapter.xhtml'), null)
   assert.equal(noteTarget('#%invalid', 'chapter.xhtml'), null)
+})
+
+test('尾注章节解析复用 OPF 前缀、URI 解码和相对路径候选', () => {
+  const sections = new Set(['Text/notes/注释.xhtml', 'Text/chapter.xhtml'])
+  const hasSection = (href: string) => sections.has(href)
+  assert.equal(resolveEpubSectionHref('OEBPS/Text/notes/%E6%B3%A8%E9%87%8A.xhtml', 'OEBPS', hasSection), 'Text/notes/注释.xhtml')
+  assert.equal(resolveEpubSectionHref('Text/chapter.xhtml', 'OEBPS', hasSection), 'Text/chapter.xhtml')
+  assert.equal(resolveEpubSectionHref('missing.xhtml', 'OEBPS', hasSection), undefined)
 })
 
 test('notes retain printed labels and use chapter-local ordinals for unnumbered image markers', () => {
@@ -42,6 +54,41 @@ const require = createRequire(import.meta.url)
 const epubRequire = createRequire(require.resolve('epubjs/package.json'))
 const JSZip = epubRequire('jszip')
 const ePub = require('epubjs').default
+
+test('CFI 格式化目标或 contents.range 出错时定位返回空值而不抛错', () => {
+  const contents = { cfiBase: '/6', range: () => { throw Error('broken cfi') } } as never
+  assert.equal(measureCfiOffsetInContents(contents, 'epubcfi(/6!/4/2:3)', new EpubTextFormatter()), null)
+})
+
+test('Ruby 注音节点不参与前后邻字符计算，避免误插中西文空格', () => {
+  const previousNodeFilter = globalThis.NodeFilter
+  Object.defineProperty(globalThis, 'NodeFilter', { configurable: true, value: { SHOW_TEXT: 4 } })
+  const block = {}
+  const makeParent = (name: string) => ({ closest: (selector: string) => {
+    if (selector.startsWith('pre,') && name === 'rt') return {}
+    if (selector.startsWith('p,') && name === 'p') return block
+    return null
+  } })
+  const nodes = [
+    { data: '中文', parentElement: makeParent('p') },
+    { data: 'A', parentElement: makeParent('rt') },
+    { data: '中文', parentElement: makeParent('p') },
+  ] as unknown as Text[]
+  let index = 0
+  const contents = {
+    document: {
+      body: {},
+      createTreeWalker: () => ({ nextNode: () => nodes[index++] || null }),
+    },
+  } as never
+  try {
+    new EpubTextFormatter().format(contents, { punctuation: false, spacing: true })
+    assert.equal(nodes[2].data, '中文')
+  } finally {
+    if (previousNodeFilter) Object.defineProperty(globalThis, 'NodeFilter', { configurable: true, value: previousNodeFilter })
+    else Reflect.deleteProperty(globalThis, 'NodeFilter')
+  }
+})
 
 test('EPUB-root navigation resolves nested chapters while retaining their fragments', () => {
   const items = [{ id: 'part', label: 'Part', href: '/EPUB/Text/part.xhtml', subitems: [
@@ -166,4 +213,48 @@ test('EPUB 字体字重与样式构建区分可变字体与静态字体', () => 
   })
   assert.equal('@font-face' in systemOnly, false)
   assert.ok('body.night' in buildEpubThemeStyles('night'))
+
+  const scrolled = buildEpubTypographyStyles({
+    font: 'serif',
+    fontSize: 20,
+    lineHeight: 1.8,
+    fontWeight: 400,
+    indent: true,
+    flow: 'scrolled-doc',
+    margin: 48,
+  })
+  assert.equal(scrolled.body['overflow-x'], 'hidden !important')
+  assert.equal(scrolled.body['padding-left'], '48px !important')
+  assert.equal(scrolled[':root body img']['-webkit-user-drag'], 'none')
+  const serialized = serializeEpubCssRules(scrolled)
+  assert.ok(serialized.includes('padding-left:48px !important'))
+  assert.ok(serialized.includes('-webkit-user-drag:none'))
+})
+
+test('书内相对链接、锚点、外链与无效链接按当前章节路径正确解析', () => {
+  const spine = new Set(['Text/toc.xhtml', 'Text/ch1.xhtml', 'Text/第一章.xhtml'])
+  const hasSection = (href: string) => spine.has(href)
+  assert.deepEqual(
+    resolveEpubLinkTarget('ch1.xhtml#sigil_toc_id_1', 'Text/toc.xhtml', 'OEBPS', hasSection),
+    { kind: 'internal', target: 'Text/ch1.xhtml#sigil_toc_id_1' },
+  )
+  assert.deepEqual(
+    resolveEpubLinkTarget('../Text/%E7%AC%AC%E4%B8%80%E7%AB%A0.xhtml#%E8%8A%821', 'Text/toc.xhtml', 'OEBPS', hasSection),
+    { kind: 'internal', target: 'Text/第一章.xhtml#节1' },
+  )
+  assert.deepEqual(
+    resolveEpubLinkTarget('/OEBPS/Text/ch1.xhtml', 'Text/toc.xhtml', 'OEBPS', hasSection),
+    { kind: 'internal', target: 'Text/ch1.xhtml' },
+  )
+  assert.deepEqual(
+    resolveEpubLinkTarget('#part2', 'Text/ch1.xhtml', 'OEBPS', hasSection),
+    { kind: 'internal', target: 'Text/ch1.xhtml#part2' },
+  )
+  assert.deepEqual(
+    resolveEpubLinkTarget('https://example.com/ref', 'Text/ch1.xhtml', 'OEBPS', hasSection),
+    { kind: 'external', href: 'https://example.com/ref' },
+  )
+  assert.deepEqual(resolveEpubLinkTarget('missing.xhtml', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
+  assert.deepEqual(resolveEpubLinkTarget('#', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
+  assert.deepEqual(resolveEpubLinkTarget('javascript:alert(1)', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
 })

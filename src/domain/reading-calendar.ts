@@ -39,6 +39,12 @@ export function defaultSelectedDayForYear(year: number, today: string) {
   return year === Number(today.slice(0, 4)) ? today : `${year}-12-31`
 }
 
+export function normalizeSelectedDay(value: string, year: number, today: string) {
+  const min = `${year}-01-01`
+  const max = year === Number(today.slice(0, 4)) ? today : `${year}-12-31`
+  return value >= min && value <= max ? value : defaultSelectedDayForYear(year, today)
+}
+
 export function shiftCalendarDay(day: string, offsetDays: number, year: number, today: string): string | null {
   const date = new Date(`${day}T12:00:00`)
   date.setDate(date.getDate() + offsetDays)

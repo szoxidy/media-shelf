@@ -6,6 +6,95 @@ import type { FormattedReadingText } from '../domain/reader-text.ts'
 const UNSAFE_ELEMENTS = 'script, iframe, object, embed, form, base, meta[http-equiv="refresh"]'
 const SKIPPED_TEXT_ANCESTORS = 'pre, code, kbd, samp, math, .math, .formula, .equation, .katex, .MathJax, [role="math"], svg, style, script, a, rt'
 const BLOCK_ANCESTORS = 'p, li, dd, dt, td, th, blockquote, h1, h2, h3, h4, h5, h6, div, section, article, body'
+const FONT_FACE_STYLE_ID = 'shelf-reader-font-face'
+const TYPOGRAPHY_STYLE_ID = 'shelf-reader-typography'
+
+export interface VisibleReadingAnchor {
+  cfi: string
+  viewportOffsetY: number
+}
+
+export interface EpubHorizontalScrollSettings {
+  direction?: string
+  rtlScrollType?: string
+  writingMode?: string
+}
+
+export function createEpubContainerBinding(onInteraction: () => void) {
+  let boundContainer: HTMLElement | undefined
+
+  function unbind() {
+    if (!boundContainer) return
+    boundContainer.removeEventListener('pointerdown', onInteraction)
+    boundContainer.removeEventListener('wheel', onInteraction)
+    boundContainer = undefined
+  }
+
+  function bind(container: HTMLElement | undefined) {
+    if (container === boundContainer) return
+    unbind()
+    if (!container) return
+    boundContainer = container
+    container.addEventListener('pointerdown', onInteraction, { passive: true })
+    container.addEventListener('wheel', onInteraction, { passive: true })
+  }
+
+  return { bind, unbind }
+}
+
+export function isEpubReaderOperationCurrent(
+  operationGeneration: number,
+  generation: number,
+  operationNavigationEpoch: number,
+  navigationEpoch: number,
+) {
+  return operationGeneration === generation && operationNavigationEpoch === navigationEpoch
+}
+
+export function resolveEpubHorizontalScrollOffset(
+  offset: number,
+  delta: number,
+  container: { scrollWidth: number; clientWidth: number },
+  settings: EpubHorizontalScrollSettings,
+  paginated: boolean,
+) {
+  if (!Number.isFinite(offset) || !Number.isFinite(delta) || delta <= 0) return null
+  const viewportWidth = container.clientWidth || delta
+  const extent = Math.max(0, container.scrollWidth - viewportWidth)
+  const raw = paginated ? Math.floor(offset / delta) * delta : offset
+  const negative = settings.writingMode?.startsWith('vertical-rl')
+    || (settings.direction === 'rtl' && settings.rtlScrollType !== 'default')
+  const minimum = negative ? -extent : 0
+  const maximum = negative ? 0 : extent
+  return Math.max(minimum, Math.min(maximum, Math.round(raw)))
+}
+
+export function syncEpubFontFace(
+  document: Document,
+  fontKey: string,
+  face?: { family: string; source: string; weight: string },
+) {
+  const existing = document.getElementById(FONT_FACE_STYLE_ID)
+  if (!face) {
+    existing?.remove()
+    return
+  }
+  if (existing?.dataset.fontKey === fontKey && existing.textContent) return
+  const styleElement = existing || document.createElement('style')
+  styleElement.id = FONT_FACE_STYLE_ID
+  styleElement.dataset.fontKey = fontKey
+  styleElement.textContent = `@font-face{font-family:"${face.family}";src:${face.source};font-weight:${face.weight};font-style:normal;font-display:block}`
+  if (!styleElement.isConnected) document.head?.appendChild(styleElement)
+}
+
+export function syncEpubTypographyStyle(document: Document, css: string) {
+  const existing = document.getElementById(TYPOGRAPHY_STYLE_ID)
+  if (existing && existing.textContent === css) return
+  const styleElement = existing || document.createElement('style')
+  styleElement.id = TYPOGRAPHY_STYLE_ID
+  styleElement.textContent = css
+  if (!styleElement.isConnected) document.head?.appendChild(styleElement)
+}
 
 export function sanitizeEpubDocument(document: Document) {
   for (const element of document.querySelectorAll(UNSAFE_ELEMENTS)) element.remove()
@@ -21,6 +110,9 @@ export function sanitizeEpubDocument(document: Document) {
 }
 
 export function enhanceEpubTypographyDom(contents: Contents, prePaginated: boolean) {
+  for (const image of contents.document.querySelectorAll('img')) {
+    image.setAttribute('draggable', 'false')
+  }
   if (!prePaginated) {
     for (const heading of contents.document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
       if (contents.window.getComputedStyle(heading).position === 'absolute') {
@@ -52,12 +144,12 @@ export class EpubTextFormatter {
     const walker = contents.document.createTreeWalker(contents.document.body, NodeFilter.SHOW_TEXT)
     const nodes: Text[] = []
     for (let current = walker.nextNode(); current; current = walker.nextNode()) {
-      nodes.push(current as Text)
+      const node = current as Text
+      if (!node.parentElement?.closest(SKIPPED_TEXT_ANCESTORS)) nodes.push(node)
     }
     const block = (node?: Text) => node?.parentElement?.closest(BLOCK_ANCESTORS)
     const sourceText = (node: Text) => this.formattedNodes.get(node)?.source ?? node.data
     for (const [index, node] of nodes.entries()) {
-      if (node.parentElement?.closest(SKIPPED_TEXT_ANCESTORS)) continue
       const previous = this.formattedNodes.get(node)
       if (previous?.mode === mode) continue
       const source = previous?.source ?? node.data
@@ -80,42 +172,107 @@ export class EpubTextFormatter {
   }
 }
 
-function findVisibleCharacterCfi(pageContents: Contents, viewport: DOMRect, lineHeightPx: number, formatter: EpubTextFormatter) {
-  const frameElement = pageContents.window.frameElement
-  if (!frameElement) return ''
-  const frame = frameElement.getBoundingClientRect()
-  const doc = pageContents.document
-  const left = Math.max(viewport.left - frame.left, 0)
-  const top = Math.max(viewport.top - frame.top, 0)
-  const x = left + (parseFloat(pageContents.window.getComputedStyle(doc.body).paddingLeft) || 0) + 6
-  for (let y = top + lineHeightPx / 2; y < viewport.bottom - frame.top; y += lineHeightPx) {
-    const caret = doc.caretPositionFromPoint?.(x, y)
-    const range = doc.createRange()
-    if (caret) range.setStart(caret.offsetNode, caret.offset)
-    else {
-      const legacy = doc.caretRangeFromPoint?.(x, y)
-      if (!legacy) continue
-      range.setStart(legacy.startContainer, legacy.startOffset)
-    }
-    if (range.startContainer.nodeType !== Node.TEXT_NODE || !range.startContainer.textContent?.trim()) continue
-    range.collapse(true)
-    const rect = range.getBoundingClientRect()
-    if (rect.top + frame.top < viewport.top || rect.bottom + frame.top > viewport.bottom) continue
-    const cfi = pageContents.cfiFromRange(range)
-    const originalOffset = formatter.toOriginalOffset(range.startContainer as Text, range.startOffset)
-    return originalOffset !== range.startOffset ? cfi.replace(/:\d+(?=\)$)/, `:${originalOffset}`) : cfi
-  }
-  return ''
+function measureTextCharRect(range: Range, node: Text, index: number) {
+  range.setStart(node, index)
+  range.setEnd(node, Math.min(node.length, index + 1))
+  return range.getClientRects()[0] || range.getBoundingClientRect()
 }
 
-export function findVisibleCfi(
+function nearestVisibleCharIndex(text: string, index: number, low: number, high: number) {
+  if (index >= low && index <= high && !/\s/.test(text[index])) return index
+  for (let offset = 1; index + offset <= high || index - offset >= low; offset++) {
+    if (index + offset <= high && !/\s/.test(text[index + offset])) return index + offset
+    if (index - offset >= low && !/\s/.test(text[index - offset])) return index - offset
+  }
+  return -1
+}
+
+function findVisibleCharacterAnchor(
+  pageContents: Contents,
+  viewport: DOMRect,
+  formatter: EpubTextFormatter,
+  scrolled: boolean,
+): VisibleReadingAnchor | null {
+  const frameElement = pageContents.window.frameElement
+  if (!frameElement) return null
+  const frame = frameElement.getBoundingClientRect()
+  const doc = pageContents.document
+  if (!doc.body) return null
+  const visLeft = Math.max(viewport.left - frame.left, 0)
+  const visRight = Math.min(viewport.right - frame.left, frame.width)
+  const visTop = Math.max(viewport.top - frame.top, 0)
+  const visBottom = Math.min(viewport.bottom - frame.top, frame.height)
+  if (visRight <= visLeft || visBottom <= visTop) return null
+
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+  const range = doc.createRange()
+
+  for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+    const node = current as Text
+    const text = node.data
+    if (!/\S/.test(text)) continue
+    const parent = node.parentElement
+    if (!parent) continue
+    const parentRect = parent.getBoundingClientRect()
+    if (parentRect.width === 0 && parentRect.height === 0) continue
+    if (parentRect.right <= visLeft + 1 || parentRect.left >= visRight - 1 || parentRect.bottom <= visTop + 1 || parentRect.top >= visBottom - 1) {
+      continue
+    }
+
+    range.selectNodeContents(node)
+    const nodeRect = range.getBoundingClientRect()
+    if (nodeRect.right <= visLeft + 1 || nodeRect.left >= visRight - 1 || nodeRect.bottom <= visTop + 1 || nodeRect.top >= visBottom - 1) {
+      continue
+    }
+
+    let low = 0
+    let high = text.length - 1
+    let found = -1
+    let foundRect: DOMRect | null = null
+
+    while (low <= high) {
+      const mid = (low + high) >> 1
+      const probe = nearestVisibleCharIndex(text, mid, low, high)
+      if (probe === -1) break
+      const rect = measureTextCharRect(range, node, probe)
+      const isAfterStart = scrolled
+        ? (rect.top + rect.bottom) / 2 >= visTop
+        : rect.right > visLeft + 1
+      if (isAfterStart) {
+        found = probe
+        foundRect = rect
+        high = probe - 1
+      } else {
+        low = probe + 1
+      }
+    }
+
+    if (found === -1 || !foundRect) continue
+    if (foundRect.width === 0 && foundRect.height === 0) continue
+    if (foundRect.left >= visRight - 1 || foundRect.top >= visBottom - 1 || foundRect.bottom <= visTop + 1 || foundRect.right <= visLeft + 1) {
+      continue
+    }
+
+    range.setStart(node, found)
+    range.collapse(true)
+    const cfi = pageContents.cfiFromRange(range)
+    const originalOffset = formatter.toOriginalOffset(node, found)
+    const normalizedCfi = originalOffset !== found ? cfi.replace(/:\d+(?=\)$)/, `:${originalOffset}`) : cfi
+    const viewportOffsetY = scrolled
+      ? Math.max(0, Math.min(visBottom - visTop, foundRect.top - visTop))
+      : 0
+    return { cfi: normalizedCfi, viewportOffsetY }
+  }
+  return null
+}
+
+export function findVisibleAnchor(
   host: HTMLElement | undefined,
   contentsList: Contents[],
-  lineHeightPx: number,
   formatter: EpubTextFormatter,
-  fallback: string,
-) {
-  if (!host) return fallback
+  scrolled: boolean,
+): VisibleReadingAnchor | null {
+  if (!host) return null
   const viewport = host.getBoundingClientRect()
   const visible = contentsList.filter(contents => {
     const element = contents.window.frameElement
@@ -124,10 +281,70 @@ export function findVisibleCfi(
     return rect.right > viewport.left && rect.left < viewport.right
   }).sort((first, second) => first.window.frameElement!.getBoundingClientRect().left - second.window.frameElement!.getBoundingClientRect().left)
   for (const contents of visible) {
-    const found = findVisibleCharacterCfi(contents, viewport, lineHeightPx, formatter)
+    const found = findVisibleCharacterAnchor(contents, viewport, formatter, scrolled)
     if (found) return found
   }
-  return fallback
+  return null
+}
+
+export function findVisibleCfi(
+  host: HTMLElement | undefined,
+  contentsList: Contents[],
+  formatter: EpubTextFormatter,
+  scrolled: boolean,
+  fallback: string,
+) {
+  return findVisibleAnchor(host, contentsList, formatter, scrolled)?.cfi || fallback
+}
+
+export function measureCfiOffsetInContents(
+  contents: Contents,
+  cfi: string,
+  formatter: EpubTextFormatter,
+): { left: number; top: number } | null {
+  if (!cfi.startsWith(`epubcfi(${contents.cfiBase}!`)) return null
+  try {
+    const displayCfi = resolveFormattedDisplayTarget(cfi, [contents], formatter) ?? cfi
+    const range = contents.range(displayCfi)
+    if (!range) return null
+    let rect: DOMRect | undefined
+    if (range.startContainer.nodeType === Node.TEXT_NODE) {
+      const text = range.startContainer as Text
+      if (text.length > 0) {
+        const start = Math.max(0, Math.min(range.startOffset, text.length - 1))
+        range.setStart(text, start)
+        range.setEnd(text, start + 1)
+        rect = range.getClientRects()[0] || range.getBoundingClientRect()
+      }
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        rect = text.parentElement?.getBoundingClientRect()
+      }
+    } else if (range.startContainer.nodeType === Node.ELEMENT_NODE) {
+      const element = range.startContainer as Element
+      rect = element.getClientRects()[0] || element.getBoundingClientRect()
+    }
+    if (!rect || (rect.width === 0 && rect.height === 0)) return null
+    return {
+      left: rect.left + contents.window.scrollX,
+      top: rect.top + contents.window.scrollY,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function measureFragmentOffsetInContents(contents: Contents, fragment: string): { left: number; top: number } | null {
+  let target = contents.document.getElementById(fragment)
+  if (!target) {
+    try { target = contents.document.getElementById(decodeURIComponent(fragment)) }
+    catch { /* Keep lookup failure as null. */ }
+  }
+  if (!target) return null
+  const rect = target.getClientRects()[0] || target.getBoundingClientRect()
+  return {
+    left: rect.left + contents.window.scrollX,
+    top: rect.top + contents.window.scrollY,
+  }
 }
 
 export function resolveFormattedDisplayTarget(target: string, contentsList: Contents[], formatter: EpubTextFormatter) {

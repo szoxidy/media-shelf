@@ -11,7 +11,12 @@ export function useReaderMotion(element: () => HTMLElement | undefined) {
     const fade = element()?.animate([{ opacity: 1 }, { opacity: .12 }], { duration: 110, fill: 'forwards' })
     active = fade
     try {
-      await fade?.finished
+      if (fade) {
+        await Promise.race([
+          fade.finished,
+          new Promise<void>(resolve => setTimeout(resolve, 800)),
+        ])
+      }
       if (current !== version) return
       // epub.js needs live animation frames while it lays out the new columns.
       await update()

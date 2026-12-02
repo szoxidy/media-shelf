@@ -1,12 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ReadingClock, localDay, splitReadingInterval, readingDuration, summarizeReading } from '../src/domain/reading.ts'
-import { adjacentPdfPage, formatEpubPageRange, normalizePdfPage, safeChapterProgress, usesDoublePage } from '../src/domain/reader-layout.ts'
+import { ReadingSessionBuffer } from '../src/domain/reading-session.ts'
+import {
+  adjacentPdfPage,
+  comfortableTypography,
+  effectiveReaderMargin,
+  epubColumnGap,
+  formatEpubPageRange,
+  normalizePdfPage,
+  safeChapterProgress,
+  usesDoublePage,
+} from '../src/domain/reader-layout.ts'
 import { WheelPagination } from '../src/domain/reader-gestures.ts'
 import {
   buildReadingCalendarPeriods,
   defaultSelectedDayForYear,
   monthsPerCalendarPeriod,
+  normalizeSelectedDay,
   readingHeatLevel,
   shiftCalendarDay,
 } from '../src/domain/reading-calendar.ts'
@@ -67,6 +78,17 @@ test('PDF 续读与手动跳转共用有效整数页码，保留边界内的页�
   assert.equal(normalizePdfPage('500', 222), 222)
 })
 
+test('阅读计时缓冲在写入失败后保留并合并未保存区间', () => {
+  const buffer = new ReadingSessionBuffer()
+  buffer.enqueue('book', { start: 0, end: 10 })
+  buffer.enqueue('book', { start: 10, end: 20 })
+  const first = buffer.take()
+  assert.deepEqual(first, { bookId: 'book', interval: { start: 0, end: 20 } })
+  buffer.enqueue('book', { start: 20, end: 30 })
+  buffer.restore(first!)
+  assert.deepEqual(buffer.take(), { bookId: 'book', interval: { start: 0, end: 30 } })
+})
+
 test('the clock counts foreground reading and excludes paused time', () => {
   const clock = new ReadingClock(0)
   assert.equal(clock.take(1000), null)
@@ -104,6 +126,8 @@ test('阅读热力图按年份与阈值分段，日期移动不越过当年或�
   assert.deepEqual([900, 600, 390].map(monthsPerCalendarPeriod), [12, 6, 4])
   assert.equal(defaultSelectedDayForYear(2026, '2026-11-21'), '2026-11-21')
   assert.equal(defaultSelectedDayForYear(2025, '2026-11-21'), '2025-12-31')
+  assert.equal(normalizeSelectedDay('', 2026, '2026-11-21'), '2026-11-21')
+  assert.equal(normalizeSelectedDay('2026-12-01', 2026, '2026-11-21'), '2026-11-21')
   assert.equal(shiftCalendarDay('2026-11-21', 1, 2026, '2026-11-21'), null)
   assert.equal(shiftCalendarDay('2026-01-01', -1, 2026, '2026-11-21'), null)
   assert.equal(shiftCalendarDay('2026-11-21', -7, 2026, '2026-11-21'), '2026-11-14')
@@ -133,4 +157,15 @@ test('EPUB 页码范围与章节进度在单双页和零总页边界下保持稳
   assert.equal(safeChapterProgress(12, 10), 1)
   assert.equal(safeChapterProgress(1, 0), 0)
   assert.equal(safeChapterProgress(Number.NaN, 10), 0)
+})
+
+test('阅读边距默认舒适居中，并在窄屏与双栏下自动保证最小版心宽度', () => {
+  assert.equal(comfortableTypography(1440).margin, 48)
+  assert.equal(comfortableTypography(390).margin, 20)
+  assert.equal(comfortableTypography(320).margin, 16)
+  assert.equal(effectiveReaderMargin(48, 800, false), 48)
+  assert.equal(epubColumnGap(48, 1480, true), 96)
+  assert.equal(effectiveReaderMargin(84, 374, false), 32)
+  assert.equal(effectiveReaderMargin(84, 304, false), 18)
+  assert.equal(effectiveReaderMargin(4, 800, false), 12)
 })

@@ -36,6 +36,7 @@ export interface MediaItem {
   tags: string[]
   metadataSource?: string
   sourceUrl?: string
+  readingUrl?: string
   reviewUrl?: string
   spoiler?: boolean
 }
@@ -51,7 +52,7 @@ export function safePublicUrl(value: string | undefined): string | undefined {
     return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined
   } catch { return undefined }
 }
-const fields = new Set(['id', 'kind', 'status', 'title', 'subtitle', 'creator', 'year', 'publisher', 'cover', 'summary', 'review', 'date', 'score', 'tags', 'metadataSource', 'sourceUrl', 'reviewUrl', 'spoiler'])
+const fields = new Set(['id', 'kind', 'status', 'title', 'subtitle', 'creator', 'year', 'publisher', 'cover', 'summary', 'review', 'date', 'score', 'tags', 'metadataSource', 'sourceUrl', 'readingUrl', 'reviewUrl', 'spoiler'])
 export function normalizeMedia(data: unknown): MediaItem[] {
   if (!data || typeof data !== 'object' || !('items' in data) || !Array.isArray(data.items)) throw Error('media.json: items must be an array')
   const ids = new Set<string>()
@@ -65,12 +66,12 @@ export function normalizeMedia(data: unknown): MediaItem[] {
     if (!isMediaKind(item.kind)) fail('invalid kind')
     if (!isShelfStatus(item.status)) fail('invalid status')
     if (typeof item.title !== 'string' || !item.title.trim()) fail('title is required')
-    for (const field of ['subtitle', 'creator', 'year', 'publisher', 'cover', 'summary', 'review', 'date', 'metadataSource', 'sourceUrl', 'reviewUrl']) if (item[field] !== undefined && typeof item[field] !== 'string') fail(`${field} must be text`)
+    for (const field of ['subtitle', 'creator', 'year', 'publisher', 'cover', 'summary', 'review', 'date', 'metadataSource', 'sourceUrl', 'readingUrl', 'reviewUrl']) if (item[field] !== undefined && typeof item[field] !== 'string') fail(`${field} must be text`)
     if (item.score !== undefined && !isScore(item.score)) fail('score must be between 0 and 10')
     if (item.spoiler !== undefined && typeof item.spoiler !== 'boolean') fail('spoiler must be boolean')
     if (item.tags !== undefined && (!Array.isArray(item.tags) || item.tags.some(tag => typeof tag !== 'string'))) fail('tags must be text')
     if (item.date && (!/^\d{4}-\d{2}-\d{2}$/.test(item.date as string) || !Number.isFinite(Date.parse(item.date as string)) || new Date(item.date as string).toISOString().slice(0, 10) !== item.date)) fail('invalid date')
-    for (const field of ['cover', 'sourceUrl', 'reviewUrl']) if (item[field] && !safePublicUrl(item[field] as string)) fail(`invalid ${field}`)
+    for (const field of ['cover', 'sourceUrl', 'readingUrl', 'reviewUrl']) if (item[field] && !safePublicUrl(item[field] as string)) fail(`invalid ${field}`)
     return { ...item, title: (item.title as string).trim(), tags: item.tags || [] } as unknown as MediaItem
   })
 }

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { PrivateBook } from '../domain/ebook-file.ts'
-import { importPrivateBook, listPrivateBooks, setTrashed } from '../storage/private-books.ts'
+import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed } from '../storage/private-books.ts'
 
 export function usePrivateLibrary() {
   const books = shallowRef<PrivateBook[]>([])
@@ -11,7 +11,7 @@ export function usePrivateLibrary() {
   let active = true
 
   async function refresh() {
-    const list = await listPrivateBooks()
+    const list = await listPrivateBookMetadata()
     if (!active) return
     books.value = list
     loaded.value = true
@@ -44,6 +44,18 @@ export function usePrivateLibrary() {
     busy.value = false
   }
 
+  async function downloadBook(book: PrivateBook) {
+    try {
+      const stored = await getPrivateBook(book.id)
+      if (!stored) throw Error('这本书已不在本机书架，请刷新后重试。')
+      return stored
+    } catch (cause) {
+      error.value = true
+      message.value = cause instanceof Error ? cause.message : '文件无法读取'
+      return undefined
+    }
+  }
+
   async function toggleTrashed(book: PrivateBook) {
     try {
       await setTrashed(book.id, !book.trashed)
@@ -67,5 +79,5 @@ export function usePrivateLibrary() {
 
   onBeforeUnmount(() => { active = false })
 
-  return { books, loaded, busy, error, message, importFiles, toggleTrashed }
+  return { books, loaded, busy, error, message, importFiles, downloadBook, toggleTrashed }
 }

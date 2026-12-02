@@ -78,3 +78,17 @@ export function validateCatalogs(project: string) {
   for (const cover of declared) if (!fs.existsSync(path.join(project, 'public', cover))) throw Error(`Missing declared cover: ${cover}`)
   return { items, examples }
 }
+
+export function validateReleaseCatalog(project: string) {
+  const file = path.join(project, 'data/public-books.json')
+  const items = normalizeMedia(JSON.parse(fs.readFileSync(file, 'utf8')))
+  const sources = new Set(['zh.wikisource.org', 'standardebooks.org'])
+  if (!items.length || items.some(item => {
+    const source = item.readingUrl && URL.parse(item.readingUrl)
+    return !item.id.startsWith('public-') || item.kind !== 'book' || item.status !== 'unmarked' ||
+      !source || !sources.has(source.hostname) || item.cover !== undefined || item.metadataSource !== undefined ||
+      item.review !== undefined || item.reviewUrl !== undefined || item.score !== undefined ||
+      item.date !== undefined || item.spoiler !== undefined
+  })) throw Error('The release catalog must contain only independent public books with verified reading sources')
+  return items
+}

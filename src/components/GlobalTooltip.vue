@@ -19,7 +19,8 @@ function hide() {
 }
 function show(event: Event) {
   if (event instanceof PointerEvent && event.pointerType === 'touch') return
-  const target = (event.target as Element).closest<HTMLElement>('[data-tooltip], [title]')
+  if (!(event.target instanceof Element)) return
+  const target = event.target.closest<HTMLElement>('[data-tooltip], [title]')
   if (!target || target === active || !target.isConnected) return
   const message = target.dataset.tooltip || target.title
   if (!message) return

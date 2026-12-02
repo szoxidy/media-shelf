@@ -11,12 +11,14 @@ import type { ReadingDay } from '../domain/reading.ts'
 import {
   buildReadingCalendarPeriods,
   defaultSelectedDayForYear,
+  normalizeSelectedDay,
   monthsPerCalendarPeriod,
   rankRecentBooks,
   shiftCalendarDay,
 } from '../domain/reading-calendar.ts'
-import { listPrivateBooks } from '../storage/private-books.ts'
+import { listPrivateBookMetadata } from '../storage/private-books.ts'
 import { listReadingDays } from '../storage/reading-log.ts'
+import { notePosition } from '../domain/reader-notes.ts'
 
 const router = useRouter()
 function read(bookId: string) { void router.push({ name: 'reader', params: { bookId } }) }
@@ -30,7 +32,9 @@ const selectedDay = ref(today.value)
 const calendar = ref<HTMLElement>()
 const monthsPerPeriod = ref<12 | 6 | 4>(12)
 const tooltip = ref<{ day: string; time: number; x: number; y: number }>()
+const tooltipElement = ref<HTMLElement>()
 let calendarObserver: ResizeObserver | undefined
+let calendarFrame = 0
 let active = true
 
 const summary = computed(() => summarizeReading(days.value))
@@ -47,13 +51,32 @@ const selectedBooks = computed(() => (selected.value?.records ?? []).map(record 
 }))
 const periods = computed(() => buildReadingCalendarPeriods(year.value, monthsPerPeriod.value, summary.value.byDay, today.value))
 
-function showDay(event: Event, day: string, time: number) {
+function hideDay() { tooltip.value = undefined }
+
+async function showDay(event: Event, day: string, time: number) {
+  if (event instanceof PointerEvent && event.type === 'pointerenter' && event.pointerType === 'touch') return
   const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
-  tooltip.value = { day, time, x: Math.max(100, Math.min(innerWidth - 100, rect.left + rect.width / 2)), y: rect.bottom + 10 }
+  const current = { day, time, x: rect.left, y: rect.bottom + 10 }
+  tooltip.value = current
+  await nextTick()
+  const element = tooltipElement.value
+  if (tooltip.value?.day !== day || !element) return
+  const { offsetWidth: width, offsetHeight: height } = element
+  const position = notePosition(
+    { left: rect.left + (rect.width - width) / 2, top: rect.top, bottom: rect.bottom },
+    { width, height },
+    { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
+  )
+  tooltip.value = { ...current, x: position.left, y: position.top }
 }
 function selectDay(event: MouseEvent, day: string, time: number) {
   selectedDay.value = day
   showDay(event, day, time)
+}
+function selectDate(event: Event) {
+  const input = event.target as HTMLInputElement
+  selectedDay.value = normalizeSelectedDay(input.value, year.value, today.value)
+  input.value = selectedDay.value
 }
 async function moveDay(event: KeyboardEvent, day: string) {
   const offsets: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }
@@ -66,19 +89,27 @@ async function moveDay(event: KeyboardEvent, day: string) {
   calendar.value?.querySelector<HTMLButtonElement>(`[data-day="${next}"]:not(:disabled)`)?.focus()
 }
 watch(year, value => {
+  hideDay()
   selectedDay.value = defaultSelectedDayForYear(value, today.value)
 })
 onMounted(async () => {
   calendarObserver = new ResizeObserver(entries => {
-    monthsPerPeriod.value = monthsPerCalendarPeriod(entries[0].contentRect.width)
-    tooltip.value = undefined
+    const next = monthsPerCalendarPeriod(entries[0].contentRect.width)
+    cancelAnimationFrame(calendarFrame)
+    calendarFrame = requestAnimationFrame(() => {
+      if (monthsPerPeriod.value === next) return
+      monthsPerPeriod.value = next
+      hideDay()
+    })
   })
   calendarObserver.observe(calendar.value!)
+  window.addEventListener('scroll', hideDay, { passive: true })
+  window.addEventListener('resize', hideDay)
   today.value = localDay(Date.now())
   selectedDay.value = defaultSelectedDayForYear(year.value, today.value)
   error.value = ''
   try {
-    const [records, files] = await Promise.all([listReadingDays(), listPrivateBooks()])
+    const [records, files] = await Promise.all([listReadingDays(), listPrivateBookMetadata()])
     if (!active) return
     editions.value = new Map(files.map(book => [book.id, bookCatalog.describe(book)]))
     days.value = records
@@ -88,7 +119,10 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   active = false
+  cancelAnimationFrame(calendarFrame)
   calendarObserver?.disconnect()
+  window.removeEventListener('scroll', hideDay)
+  window.removeEventListener('resize', hideDay)
 })
 </script>
 
@@ -125,10 +159,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="journal-legend"><span>少</span><i v-for="level in [0, 1, 2, 3, 4]" :key="level" :class="`heat-${level}`"></i><span>多</span></div>
-        <Transition name="heat-tip"><div v-if="tooltip" id="reading-day-tip" class="journal-tooltip" role="tooltip" :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"><span>{{ tooltip.day.replaceAll('-', '/') }}</span><strong>{{ readingDuration(tooltip.time) }}</strong></div></Transition>
+        <Transition name="heat-tip"><div v-if="tooltip" id="reading-day-tip" ref="tooltipElement" class="journal-tooltip" role="tooltip" :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"><span>{{ tooltip.day.replaceAll('-', '/') }}</span><strong>{{ readingDuration(tooltip.time) }}</strong></div></Transition>
       </section>
       <section class="journal-day" aria-label="当天阅读">
-        <div class="journal-day-heading"><input v-model="selectedDay" type="date" aria-label="选择阅读日期" :min="`${year}-01-01`" :max="year === currentYear ? today : `${year}-12-31`"><span v-if="selected && selectedBooks.length > 1">{{ readingDuration(selected.milliseconds) }}</span></div>
+        <div class="journal-day-heading"><input :value="selectedDay" type="date" aria-label="选择阅读日期" :min="`${year}-01-01`" :max="year === currentYear ? today : `${year}-12-31`" @change="selectDate"><span v-if="selected && selectedBooks.length > 1">{{ readingDuration(selected.milliseconds) }}</span></div>
         <div aria-live="polite">
           <button v-for="entry in selectedBooks" :key="entry.id" class="journal-book-row" :disabled="!entry.book || entry.book.trashed" @click="read(entry.bookId)"><CoverImage v-if="entry.item" :item="entry.item" /><BookOpen v-else :size="20" /><span>{{ entry.title }}</span><small>{{ readingDuration(entry.milliseconds) }}</small><ArrowUpRight :size="16" /></button>
           <p v-if="!selectedBooks.length" class="journal-empty-day"><BookOpen :size="18" /><span>没有阅读记录</span></p>

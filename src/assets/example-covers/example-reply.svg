@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 200">
+  <path fill="#7d3833" d="M0 0h140v200H0z"/>
+  <path fill="#f3cf92" d="M12 12h116v176H12z"/>
+  <path fill="#a14c39" d="M18 115h27v37H18zm26-13h34v50H44zm34 18h43v32H78z"/>
+  <path fill="none" stroke="#613a3b" stroke-width="2" d="m18 115 13-12 14 12m-1-13 17-13 18 13m-2 18 22-12 22 12M18 152h104"/>
+  <path fill="#f5d69e" d="M25 126h9v10h-9zm29-11h6v12h-6zm10 0h6v12h-6zm26 17h6v8h-6zm13 0h6v8h-6z"/>
+  <text x="70" y="43" text-anchor="middle" fill="#63332f" font-size="21" font-family="'Songti SC', SimSun, serif">请回答</text>
+  <text x="70" y="77" text-anchor="middle" fill="#63332f" font-size="38" font-weight="bold" font-family="Georgia, serif">1988</text>
+  <text x="70" y="172" text-anchor="middle" fill="#63332f" font-size="11" font-family="'Songti SC', SimSun, serif">申源浩</text>
+</svg>
