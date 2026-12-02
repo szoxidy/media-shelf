@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { getPrivateBook, importPrivateBook, setTrashed } from '../src/storage/private-books.ts'
+import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed } from '../src/storage/private-books.ts'
 
 test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
   const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
@@ -22,6 +22,16 @@ test('旧标签页移出或恢复只改移出标记，保留其他标签页更�
 test('移出不存在的文件不会写出残缺记录', async () => {
   await assert.rejects(setTrashed('absent-file', true), /不在本机书架/)
   assert.equal(await getPrivateBook('absent-file'), undefined)
+})
+
+test('列表元数据不携带原电子书 Blob，下载时再读取完整文件', async () => {
+  const file = new File(['%PDF-1.4\n按需读取'], '按需读取.pdf')
+  const { item } = await importPrivateBook(file, 'metadata-entry')
+  const metadata = (await listPrivateBookMetadata()).find(book => book.id === item.id)
+  assert.equal(metadata?.filename, file.name)
+  assert.equal(metadata?.size, file.size)
+  assert.equal((await getPrivateBook(item.id))?.blob.size, file.size)
+  assert.equal(metadata?.blob.size, 0)
 })
 
 test('同时导入相同文件只有一次新增，普通导入保留显式关联', async () => {

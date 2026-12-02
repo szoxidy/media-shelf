@@ -16,7 +16,7 @@ export type ReaderPreferences = ReturnType<typeof comfortableTypography> & {
 
 export const readerRanges = {
   fontSize: { min: 14, max: 30, step: 1 },
-  margin: { min: 8, max: 40, step: 4 },
+  margin: { min: 12, max: 84, step: 4 },
   lineHeightPercent: { min: 150, max: 210, step: 5 },
 }
 

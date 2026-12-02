@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 200">
+  <path fill="#ead6af" d="M0 0h140v200H0z"/>
+  <path fill="#477977" d="M0 97c35-11 81 15 140-1v104H0z"/>
+  <path fill="#295456" d="M0 126c58 14 75-8 140 1v73H0z"/>
+  <path fill="none" stroke="#e7c9a2" stroke-width="1.4" d="M0 121c37-8 60 17 140-2M0 149c52 14 90-13 140 1m-140 20c67 12 84-14 140-3"/>
+  <path fill="#bf674e" d="M111 45a11 11 0 1 0 0 22 11 11 0 0 0 0-22"/>
+  <g fill="#274343" font-family="'Songti SC', SimSun, serif">
+    <text x="15" y="46" font-size="22" letter-spacing="2">海街</text>
+    <text x="15" y="72" font-size="22" letter-spacing="2">日记</text>
+  </g>
+  <text x="15" y="184" font-size="11" fill="#f3ddbb" font-family="'Songti SC', SimSun, serif">是枝裕和</text>
+</svg>

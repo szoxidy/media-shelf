@@ -1,4 +1,4 @@
-import rawLibrary from '../data/media.json'
+import rawLibrary from '#shelf-data'
 import rawExamples from '../data/examples.json'
 import { createBookCatalog } from './domain/book-display.ts'
 import { normalizeMedia } from './domain/library.ts'

@@ -15,7 +15,66 @@ export interface EpubTypographyOptions {
   lineHeight: number
   fontWeight: number
   indent: boolean
+  flow?: 'paginated' | 'scrolled-doc'
+  margin?: number
   face?: { family: string; source: string; weight: string }
+}
+
+export type ResolvedEpubLink =
+  | { kind: 'external'; href: string }
+  | { kind: 'internal'; target: string }
+  | { kind: 'invalid' }
+
+function decodeUriSafe(value: string, component = false) {
+  try { return component ? decodeURIComponent(value) : decodeURI(value) }
+  catch { return value }
+}
+
+function matchSectionHref(
+  path: string,
+  packageDirectory: string,
+  hasSection: (href: string) => boolean,
+) {
+  const root = packageDirectory.replace(/^\/+|\/+$/g, '')
+  const raw = path.replace(/^\/+/, '')
+  const decoded = decodeUriSafe(raw)
+  const relativeRaw = root && raw.startsWith(`${root}/`) ? raw.slice(root.length + 1) : raw
+  const relativeDecoded = root && decoded.startsWith(`${root}/`) ? decoded.slice(root.length + 1) : decoded
+  return [raw, decoded, relativeDecoded, relativeRaw].find(candidate => candidate && hasSection(candidate))
+}
+
+export function resolveEpubSectionHref(
+  path: string,
+  packageDirectory: string,
+  hasSection: (href: string) => boolean,
+) {
+  return matchSectionHref(path, packageDirectory, hasSection)
+}
+
+/** Resolve links inside EPUB content without relying on `<base>` or sandboxed scripts. */
+export function resolveEpubLinkTarget(
+  rawHref: string,
+  currentSectionHref: string,
+  packageDirectory: string,
+  hasSection: (href: string) => boolean,
+): ResolvedEpubLink {
+  const href = rawHref.trim()
+  if (!href || href === '#') return { kind: 'invalid' }
+  if (/^https?:\/\//i.test(href)) return { kind: 'external', href }
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return { kind: 'invalid' }
+  try {
+    const base = `https://epub.invalid/${currentSectionHref.replace(/^\/+/, '')}`
+    const resolved = new URL(href, base)
+    if (resolved.origin !== 'https://epub.invalid') return { kind: 'invalid' }
+    const matched = href.startsWith('#')
+      ? (hasSection(currentSectionHref) ? currentSectionHref : matchSectionHref(currentSectionHref, packageDirectory, hasSection))
+      : matchSectionHref(resolved.pathname, packageDirectory, hasSection)
+    if (!matched) return { kind: 'invalid' }
+    const fragment = resolved.hash.length > 1 ? decodeUriSafe(resolved.hash.slice(1), true) : ''
+    return { kind: 'internal', target: fragment ? `${matched}#${fragment}` : matched }
+  } catch {
+    return { kind: 'invalid' }
+  }
 }
 
 /** epub.js uses "epub" for URL requests and "binary" for local ZIP bytes. */
@@ -64,18 +123,49 @@ export function resolveActiveChapterHref(
   return current
 }
 
-export function buildEpubTypographyStyles({ font, fontSize, lineHeight, fontWeight, indent, face }: EpubTypographyOptions) {
+export function buildEpubTypographyStyles({
+  font,
+  fontSize,
+  lineHeight,
+  fontWeight,
+  indent,
+  flow = 'paginated',
+  margin = 48,
+  face,
+}: EpubTypographyOptions): Record<string, Record<string, string>> {
   const family = readerFontFamily(font)
   const { weight, stroke, boldWeight, boldStroke } = readerTypographyWeight(font, fontWeight)
   const math = ':is(math, .math, .formula, .equation, .katex, .MathJax, [role="math"])'
   const prose = `:not(${math}, ${math} *)`
+  const scrolled = flow === 'scrolled-doc'
+  const safeMargin = Math.max(0, Math.round(margin))
+  const bodyRules: Record<string, string> = scrolled
+    ? {
+        width: 'auto !important',
+        'max-width': '100% !important',
+        'box-sizing': 'border-box !important',
+        'overflow-x': 'hidden !important',
+        'line-height': `${lineHeight} !important`,
+        'padding-top': '16px !important',
+        'padding-bottom': '4px !important',
+        'padding-left': `${safeMargin}px !important`,
+        'padding-right': `${safeMargin}px !important`,
+        'overflow-wrap': 'break-word',
+      }
+    : {
+        'line-height': `${lineHeight} !important`,
+        'padding-top': '4px !important',
+        'padding-bottom': '4px !important',
+        'overflow-wrap': 'break-word',
+      }
   return {
     ...(face ? { '@font-face': { 'font-family': `"${face.family}"`, src: face.source, 'font-weight': face.weight, 'font-style': 'normal' } } : {}),
     html: { 'scrollbar-width': 'thin', 'scrollbar-color': '#858b9466 transparent' },
     '::-webkit-scrollbar': { width: '6px', height: '6px' },
     '::-webkit-scrollbar-thumb': { background: '#858b9466', 'border-radius': '8px' },
     '::-webkit-scrollbar-track': { background: 'transparent' },
-    body: { 'line-height': `${lineHeight} !important`, 'padding-top': '4px !important', 'padding-bottom': '4px !important', 'overflow-wrap': 'break-word' },
+    body: bodyRules,
+    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '24px !important' } } : {}),
     [`:root body :where(p, li, dd, dt, blockquote, td, th, div, span, font, section, article, b, strong, em, i)${prose}`]: {
       'line-height': `${lineHeight} !important`,
       'font-family': `${family} !important`,
@@ -96,7 +186,7 @@ export function buildEpubTypographyStyles({ font, fontSize, lineHeight, fontWeig
       'font-family': `${family} !important`,
       'font-size': `${fontSize}px !important`,
     },
-    'p.reader-paragraph': { 'text-indent': `${indent ? 2 : 0}em !important`, 'margin-top': '0 !important', 'margin-bottom': '.6em !important', 'text-align': 'justify !important' },
+    'p.reader-paragraph': { 'text-indent': `${indent ? 2 : 0}em !important`, 'margin-top': '0 !important', 'margin-bottom': '.7em !important', 'text-align': 'justify !important' },
     ':root body h1': { 'font-size': `${fontSize * 1.35}px !important`, 'margin-top': '.8em !important', 'margin-bottom': '.85em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.4 !important' },
     ':root body h2, :root body h3': { 'font-size': `${fontSize * 1.15}px !important`, 'margin-top': '1em !important', 'margin-bottom': '.6em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.45 !important' },
     ':root body .reader-initial, :root body p.reader-paragraph::first-letter': {
@@ -105,10 +195,17 @@ export function buildEpubTypographyStyles({ font, fontSize, lineHeight, fontWeig
       'initial-letter': 'normal !important', margin: '0 !important', padding: '0 !important', 'text-indent': '0 !important',
     },
     '.reader-flow-heading': { position: 'static !important', inset: 'auto !important', width: 'auto !important', 'margin-top': '2em !important' },
-    img: { 'max-width': '100% !important', 'object-fit': 'contain' },
-    svg: { 'max-width': '100% !important' },
+    ':root body img': {
+      'max-width': '100% !important',
+      ...(scrolled ? { 'max-height': 'none !important', height: 'auto !important' } : {}),
+      'object-fit': 'contain',
+      '-webkit-user-drag': 'none',
+      'user-select': 'none',
+    },
+    ':root body svg': { 'max-width': '100% !important', '-webkit-user-drag': 'none' },
     table: { 'max-width': '100% !important' },
     pre: { 'white-space': 'pre-wrap !important', 'overflow-wrap': 'anywhere' },
+    ':root body a.reader-dead-link, :root body a.reader-dead-link *': { color: 'inherit !important', 'text-decoration': 'none !important', cursor: 'default !important' },
     'sup.reader-noteref-sup': { 'vertical-align': 'baseline !important', 'font-size': 'inherit !important', 'line-height': 'inherit !important', position: 'static !important' },
     ':root body a.reader-noteref': {
       position: 'relative', display: 'inline-block', 'vertical-align': 'baseline !important', 'text-decoration': 'none !important',
@@ -130,4 +227,16 @@ export function buildEpubTypographyStyles({ font, fontSize, lineHeight, fontWeig
       'font-variant-numeric': 'normal !important', 'font-synthesis': 'none !important',
     },
   }
+}
+
+export function serializeEpubCssRules(rules: Record<string, Record<string, string | undefined>>) {
+  return Object.entries(rules)
+    .map(([selector, declarations]) => {
+      const body = Object.entries(declarations)
+        .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+        .map(([property, value]) => `${property}:${value}`)
+        .join(';')
+      return `${selector}{${body}}`
+    })
+    .join('\n')
 }

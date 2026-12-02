@@ -38,6 +38,11 @@ export async function importPrivateBook(file: File, entryId?: string) {
 
 export const listPrivateBooks = () => runStoreRequest<PrivateBook[]>('books', 'readonly', store => store.getAll())
 
+export async function listPrivateBookMetadata() {
+  const books = await listPrivateBooks()
+  return books.map(({ blob: _blob, ...metadata }) => ({ ...metadata, blob: new Blob() }))
+}
+
 export const getPrivateBook = (id: string) => runStoreRequest<PrivateBook | undefined>('books', 'readonly', store => store.get(id))
 
 export async function setTrashed(id: string, trashed: boolean) {

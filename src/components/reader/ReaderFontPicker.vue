@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useId } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { Check, ChevronDown, LoaderCircle, RotateCcw } from 'lucide-vue-next'
 import { usePopoverMenu } from '../../composables/usePopoverMenu.ts'
 import { readerFonts } from '../../domain/reader-fonts.ts'
@@ -13,15 +13,20 @@ const menu = ref<HTMLDivElement>()
 const choices = ref<ReaderFontKey[]>([])
 const status = ref<Partial<Record<ReaderFontKey, 'loading' | 'ready' | 'error'>>>({})
 const message = ref('')
+let previewTimer: ReturnType<typeof setTimeout> | undefined
 
 const { opened, close, place, syncToggle, handleKeydown } = usePopoverMenu({
   trigger,
   menu,
+  closeOnScroll: true,
   keyOffsets: { ArrowDown: 2, ArrowUp: -2, ArrowRight: 1, ArrowLeft: -1 },
 })
 
+function canPreloadOnHover() {
+  return !('connection' in navigator) || !(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+}
 async function preview(key: ReaderFontKey) {
-  if (status.value[key] === 'ready' || status.value[key] === 'loading') return
+  if (!canPreloadOnHover() || status.value[key] === 'ready' || status.value[key] === 'loading') return
   status.value[key] = 'loading'
   try {
     await loadReaderFont(key)
@@ -29,6 +34,11 @@ async function preview(key: ReaderFontKey) {
   } catch {
     status.value[key] = 'error'
   }
+}
+function schedulePreview(key: ReaderFontKey) {
+  if (!canPreloadOnHover()) return
+  clearTimeout(previewTimer)
+  previewTimer = setTimeout(() => { void preview(key) }, 140)
 }
 
 async function choose(key: ReaderFontKey) {
@@ -64,14 +74,15 @@ async function toggleMenu() {
 onMounted(async () => {
   choices.value = await availableReaderFonts()
 })
+onBeforeUnmount(() => clearTimeout(previewTimer))
 </script>
 
 <template>
   <div class="reader-font-picker">
     <button ref="trigger" class="reader-font-trigger" type="button" aria-label="选择字体" aria-haspopup="listbox" :aria-controls="menuId" :aria-expanded="opened" @click="toggleMenu"><span :style="{ fontFamily: readerFonts[value].family }">{{ readerFonts[value].label }}</span><ChevronDown :size="15" /></button>
-    <div :id="menuId" ref="menu" class="reader-font-menu" popover="auto" @toggle="syncToggle($event)" @keydown.stop="handleKeydown">
+    <div :id="menuId" ref="menu" class="reader-font-menu" popover="auto" @toggle="syncToggle" @keydown.stop="handleKeydown">
       <div class="reader-font-options" role="listbox" aria-label="阅读字体">
-        <button v-for="key in choices" :key="key" class="reader-font-option" type="button" role="option" :aria-label="readerFonts[key].label" :aria-selected="value === key" :tabindex="value === key ? 0 : -1" :title="status[key] === 'error' ? '点击重新加载' : undefined" @pointerenter="preview(key)" @focus="preview(key)" @click="choose(key)">
+        <button v-for="key in choices" :key="key" class="reader-font-option" type="button" role="option" :aria-label="readerFonts[key].label" :aria-selected="value === key" :tabindex="value === key ? 0 : -1" :title="status[key] === 'error' ? '点击重新加载' : undefined" @pointerenter="schedulePreview(key)" @focus="preview(key)" @click="choose(key)">
           <span :style="{ fontFamily: readerFonts[key].family }">{{ readerFonts[key].label }}</span><LoaderCircle v-if="status[key] === 'loading'" class="spin" :size="14" /><RotateCcw v-else-if="status[key] === 'error'" :size="13" /><Check v-else-if="value === key" :size="15" />
         </button>
       </div>

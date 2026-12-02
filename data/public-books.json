@@ -1,0 +1,56 @@
+{
+  "items": [
+    {
+      "id": "public-analects",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "论语",
+      "creator": "孔子及其弟子",
+      "tags": ["思想", "关系与沟通"],
+      "summary": "孔子和弟子问答中的片段，谈学习、交友、待人和做事。可以从《学而》或《里仁》入手，每读一章，想想这句话是在回答谁的问题。",
+      "readingUrl": "https://zh.wikisource.org/wiki/論語"
+    },
+    {
+      "id": "public-zhuangzi",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "庄子",
+      "creator": "庄周及其后学",
+      "tags": ["思想", "认知与决策"],
+      "summary": "从鲲鹏、梦蝶到庖丁，庄子借寓言追问人如何看待变化、差异与自由。初读可以从内篇的《逍遥游》和《养生主》开始。",
+      "readingUrl": "https://zh.wikisource.org/wiki/莊子"
+    },
+    {
+      "id": "public-records-of-the-grand-historian",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "史记",
+      "creator": "司马迁",
+      "tags": ["历史", "认知与决策"],
+      "summary": "本纪、世家和列传从不同人物的立场讲述同一段历史。可以把《项羽本纪》与《高祖本纪》对照着读，看看楚汉之争在两条叙事里如何展开。",
+      "readingUrl": "https://zh.wikisource.org/wiki/史記"
+    },
+    {
+      "id": "public-three-hundred-tang-poems",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "唐诗三百首",
+      "creator": "孙洙、徐兰英 编",
+      "tags": ["诗歌", "文学"],
+      "summary": "按古诗、乐府、律诗和绝句编排的唐诗选本。山水、送别与边塞各有不同声调，适合从一首熟悉的绝句读起，再顺着诗人或题材往下找。",
+      "readingUrl": "https://zh.wikisource.org/wiki/唐詩三百首"
+    },
+    {
+      "id": "public-pride-and-prejudice",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "傲慢与偏见",
+      "subtitle": "Pride and Prejudice · 英文原版",
+      "creator": "简·奥斯汀",
+      "year": "1813",
+      "tags": ["小说", "关系与沟通"],
+      "summary": "伊丽莎白与达西的几次相遇，让两人重新审视自己对彼此的判断。奥斯汀通过家常对话写出婚姻、财产和体面如何影响人物的选择。",
+      "readingUrl": "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/text"
+    }
+  ]
+}

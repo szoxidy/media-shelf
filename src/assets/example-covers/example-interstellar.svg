@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 200">
+  <path fill="#122732" d="M0 0h140v200H0z"/>
+  <path d="M11 58c30 17 102 14 123-6M4 64c20 16 109 16 133-7" fill="none" stroke="#cba370" stroke-width="1.6" transform="rotate(-16 70 65)"/>
+  <circle cx="75" cy="77" r="39" fill="#172e3b" stroke="#9babac" stroke-width="1.4"/>
+  <path d="M13 76c18 15 89 16 123-12M12 81c20 16 94 15 124-13" fill="none" stroke="#e4af6f" stroke-width="1.5" transform="rotate(-16 70 75)"/>
+  <path fill="#e8cfaa" d="M25 33h2v2h-2zm85 84h2v2h-2zm7-92h2v2h-2zm-80 89h2v2h-2z"/>
+  <g fill="#f1dfc1" font-family="'Songti SC', SimSun, serif">
+    <text x="70" y="152" text-anchor="middle" font-size="22" letter-spacing="1.5">星际穿越</text>
+    <text x="70" y="175" text-anchor="middle" font-size="10">克里斯托弗·诺兰</text>
+  </g>
+</svg>

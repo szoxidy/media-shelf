@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 200">
+  <path fill="#261d41" d="M0 0h140v200H0z"/>
+  <g fill="none" stroke-linecap="round">
+    <path stroke="#dc987f" stroke-width="2" d="M15 139c33 7 33-46 67-55 29-8 41 31 18 49-15 13-46 0-44-26 2-19 29-36 70-38"/>
+    <path stroke="#b7a9d4" d="M12 155c52 6 43-52 71-58 14-3 25 13 14 24-13 12-46-8-37-31 6-15 28-29 65-34"/>
+    <circle cx="87" cy="115" r="32" stroke="#dfc6a7" opacity=".35"/>
+  </g>
+  <path fill="#f3d29c" d="M123 69h4v4h-4zM14 136h4v4h-4zM76 100h3v3h-3z"/>
+  <g fill="#f6dec8" font-family="'Songti SC', SimSun, serif">
+    <text x="15" y="36" font-size="19">你一生的</text>
+    <text x="15" y="60" font-size="22">故事</text>
+    <text x="16" y="181" font-size="11">特德·姜</text>
+  </g>
+</svg>

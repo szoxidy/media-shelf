@@ -69,6 +69,18 @@ function finishLayout() {
   layoutWaiters.forEach(resolve => resolve())
   layoutWaiters.clear()
 }
+function waitForLayoutSettled(timeout = 1500) {
+  return new Promise<void>(resolve => {
+    let timer: ReturnType<typeof setTimeout>
+    const settle = () => {
+      clearTimeout(timer)
+      layoutWaiters.delete(settle)
+      resolve()
+    }
+    timer = setTimeout(settle, timeout)
+    layoutWaiters.add(settle)
+  })
+}
 
 function closePanels() {
   settingsOpen.value = false
@@ -142,8 +154,21 @@ function setPages(pages: PageLayout) {
     return
   }
   void changeLayout(async () => {
-    const settled = new Promise<void>(resolve => layoutWaiters.add(resolve))
+    const settled = waitForLayoutSettled()
     updatePreferences({ pages })
+    await settled
+  })
+}
+
+function handleUpdatePreferences(patch: Partial<typeof preferences.value>) {
+  const changesFlow = patch.flow !== undefined && patch.flow !== preferences.value.flow
+  if (!changesFlow || file.value?.format !== 'epub' || !readerReady.value) {
+    updatePreferences(patch)
+    return
+  }
+  void changeLayout(async () => {
+    const settled = waitForLayoutSettled()
+    updatePreferences(patch)
     await settled
   })
 }
@@ -238,7 +263,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="reader-view" :data-reader-theme="readerTheme" :data-reader-font="preferences.font" :style="appearance" aria-labelledby="reader-title" @pointerdown.capture="dismissPanels">
-    <div class="reader-shell" :style="{ '--reader-margin': `${preferences.margin}px` }" @pointerdown.passive="readingActivity" @scroll.capture.passive="readingActivity">
+    <div class="reader-shell" @pointerdown.passive="readingActivity" @scroll.capture.passive="readingActivity">
       <header class="reader-heading">
         <button class="icon-button reader-back" aria-label="返回" title="返回" @click="leaveReader"><ArrowLeft :size="18" :stroke-width="1.5" /></button>
         <h1 id="reader-title">{{ headingTitle }}</h1>
@@ -256,7 +281,7 @@ onBeforeUnmount(() => {
 
       <ReaderTocPanel :open="tocOpen" :items="epub.flatToc.value" :current-chapter="epub.currentChapter.value" :chapter-progress="epub.chapterProgress.value" @close="tocOpen = false" @select="selectChapter" />
 
-      <div ref="stage" class="reader-stage" :class="{ 'reader-stage--double': doublePage, 'reader-stage--opening': !readerReady }" :aria-busy="!readerReady || epub.reflowing.value" @wheel="readWheel">
+      <div ref="stage" class="reader-stage" :class="{ 'reader-stage--double': doublePage, 'reader-stage--scrolled': file?.format === 'epub' && preferences.flow === 'scrolled-doc', 'reader-stage--opening': !readerReady }" :aria-busy="!readerReady || epub.reflowing.value" @wheel="readWheel">
         <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--prev" aria-label="左侧上一页" title="上一页 ←" :disabled="!readerReady || epub.turning.value || epub.atStart.value" @click="turn('prev')"><ChevronLeft :size="24" /></button>
         <PdfDocument v-if="file?.format === 'pdf'" ref="pdfReader" :key="file.id" :file="file.blob" :book-id="file.id" :night="palette.dark" :spread="doublePage" @ready="pdfReady = true" @rendered="finishLayout" />
         <div v-show="file?.format === 'epub'" class="reader-page" @pointerdown="settingsOpen = false; tocOpen = false"><div ref="host" class="epub-viewer"></div></div>
@@ -276,7 +301,7 @@ onBeforeUnmount(() => {
         @close="settingsOpen = false"
         @reset="resetPreferences(stageWidth)"
         @comfortable="useComfortableTypography(stageWidth)"
-        @update-preferences="updatePreferences"
+        @update-preferences="handleUpdatePreferences"
         @follow-system="followSystem"
         @set-pages="setPages"
       />
@@ -288,8 +313,10 @@ onBeforeUnmount(() => {
           <span aria-label="章节页码">{{ epub.position.value }}</span>
           <button class="icon-button" aria-label="下一页" title="下一页" :disabled="!readerReady || epub.turning.value || epub.atEnd.value" @click="turn('next')"><ChevronRight :size="18" :stroke-width="1.5" /></button>
         </div>
-        <button class="icon-button" :aria-label="palette.dark ? '日间阅读' : '夜间阅读'" :title="palette.dark ? '日间' : '夜间'" @click="toggleTheme"><Sun v-if="palette.dark" :size="19" /><Moon v-else :size="19" /></button>
-        <button class="icon-button" data-reader-trigger aria-label="阅读设置" title="阅读设置" :aria-expanded="settingsOpen" @click="toggleSettings"><Type v-if="file.format === 'epub'" :size="22" /><Palette v-else :size="21" /></button>
+        <div class="reader-end-actions">
+          <button class="icon-button" :aria-label="palette.dark ? '日间阅读' : '夜间阅读'" :title="palette.dark ? '日间' : '夜间'" @click="toggleTheme"><Sun v-if="palette.dark" :size="19" /><Moon v-else :size="19" /></button>
+          <button class="icon-button" data-reader-trigger aria-label="阅读设置" title="阅读设置" :aria-expanded="settingsOpen" @click="toggleSettings"><Type v-if="file.format === 'epub'" :size="22" /><Palette v-else :size="21" /></button>
+        </div>
       </footer>
     </div>
   </main>

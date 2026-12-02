@@ -8,7 +8,7 @@ import { normalizeMedia } from '../src/domain/library.ts'
 import { filterMedia } from '../src/domain/shelf-query.ts'
 import { validateFileHeader } from '../src/domain/ebook-file.ts'
 import type { PrivateBook } from '../src/domain/ebook-file.ts'
-import { createBookCatalog, preferredCopy } from '../src/domain/book-display.ts'
+import { createBookCatalog, filterBookEditions, preferredCopy } from '../src/domain/book-display.ts'
 import { dailySpotlight, nextSpotlightDelay, spotlightDate } from '../src/domain/spotlight.ts'
 import {
   assertNoPrivateOutput,
@@ -17,6 +17,7 @@ import {
   validateCatalogs,
   validateDistDirectory,
   validatePublicDirectory,
+  validateReleaseCatalog,
 } from '../tools/build-safety.ts'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const entry = { id: 'a-book', title: '一本书', kind: 'book', status: 'unmarked', tags: [] }
@@ -119,6 +120,23 @@ test('unmarked local materials remain truthful and their covers exist', () => {
   assert.ok(items.every(item => !item.id.startsWith('example-')))
   assert.ok(examples.every(item => item.id.startsWith('example-') && (!item.review || item.review.startsWith('示例'))))
   assert.ok(items.filter(item => item.cover).length > 0)
+})
+test('release authors and reading links come from a separate catalog without local book assets', () => {
+  const { items: local } = validateCatalogs(root)
+  const release = validateReleaseCatalog(root)
+  assert.ok(release.every(book => !local.some(item => item.id === book.id || item.title === book.title)))
+  assert.ok(release.every(book => book.readingUrl?.startsWith('https://') && !book.cover))
+  assert.equal(dailySpotlight(release, '2026-11-27').length, release.length)
+})
+test('私架按当前归档状态筛选，并在该状态内搜索', () => {
+  const catalog = createBookCatalog([])
+  const editions = [
+    catalog.describe({ filename: '同名书 EPUB.epub', trashed: false } as PrivateBook),
+    catalog.describe({ filename: '同名书 PDF.pdf', trashed: true } as PrivateBook),
+  ]
+  assert.deepEqual(filterBookEditions(editions, { query: '同名书', trashed: false }), [editions[0]])
+  assert.deepEqual(filterBookEditions(editions, { query: '同名书', trashed: true }), [editions[1]])
+  assert.deepEqual(filterBookEditions(editions, { query: 'EPUB', trashed: true }), [])
 })
 test('combined type, status, topic, search and score ordering never leak other entries', () => {
   const items = normalize([{ ...entry, id: 'book-1', title: '认知', creator: '作者甲', status: 'done', tags: ['心理学'], score: 9 }, { ...entry, id: 'book-2', title: '电影', kind: 'movie', status: 'done', tags: ['心理学'], score: 10 }, { ...entry, id: 'book-3', title: '成长', creator: '作者乙', status: 'wish', tags: ['自我成长'], score: 8 }])

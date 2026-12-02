@@ -39,7 +39,7 @@ function backdrop(event: MouseEvent) {
   <Teleport to="body">
     <dialog ref="dialog" class="dialog" :class="{ 'dialog--wide': wide, 'dialog--closing': closing }" :aria-label="title" @cancel.prevent="requestClose" @click="backdrop">
       <button class="dialog-close icon-button" :aria-label="`关闭${title}`" @click="requestClose"><X :size="19" /></button>
-      <slot />
+      <div class="dialog-content"><slot /></div>
     </dialog>
   </Teleport>
 </template>

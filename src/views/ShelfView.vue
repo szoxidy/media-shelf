@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useTheme } from '../composables/useTheme.ts'
 import { useShelfQuery } from '../composables/useShelfQuery.ts'
@@ -10,7 +10,7 @@ import {
   Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
   Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
   Brain, Users, Orbit, Info,
-  ArrowUpRight, ArrowDownWideNarrow, RotateCcw, FlaskConical, UserRound,
+  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, RotateCcw, FlaskConical, UserRound,
 } from 'lucide-vue-next'
 import MediaCard from '../components/MediaCard.vue'
 import ShelfSpotlight from '../components/ShelfSpotlight.vue'
@@ -31,7 +31,8 @@ const { filters, update } = useShelfQuery(router)
 const { message: toast, notify } = useToast()
 const { day: spotlightDay } = useDailySpotlight()
 const demoMode = computed(() => filters.value.demo)
-const { items, records, saveError, exportHref, saveRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
+const libraryTitle = ref<HTMLHeadingElement>()
+const { items, records, saveError, exportHref, saveRecord, removeRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
@@ -50,7 +51,7 @@ const topics = computed(() => featuredTopics.map(collection => ({
   ...collection,
   icon: topicIcons[collection.name],
   count: items.value.filter(item => item.tags.includes(collection.name)).length,
-})))
+})).filter(collection => collection.count > 0))
 const hasFilters = computed(() => !!filters.value.query || !!filters.value.topic || filters.value.status !== 'all')
 const headline = computed(() => filters.value.kind === 'all' ? '全部收藏' : sectionLabels[filters.value.kind])
 const sectionIcons = { all: Library, book: BookOpen, movie: Clapperboard, tv: Tv, notes: NotebookPen }
@@ -68,9 +69,18 @@ const states = computed(() => {
 function count(section: ShelfSection) {
   return items.value.filter(item => belongsToSection(item, section)).length
 }
-function selectKind(kind: ShelfSection, demo = filters.value.demo) {
-  void update({ ...clearedFilters, kind, demo })
+function selectKind(kind: ShelfSection) {
+  void update({ ...clearedFilters, kind })
   sidebarOpen.value = false
+}
+async function toggleDemo(event: MouseEvent) {
+  const trigger = event.currentTarget as HTMLButtonElement
+  const restoreFocus = document.activeElement === trigger
+  await update({ demo: !demoMode.value })
+  await nextTick()
+  if (restoreFocus && !trigger.isConnected && document.activeElement === document.body) {
+    libraryTitle.value?.focus({ preventScroll: true })
+  }
 }
 function reset() { void update(clearedFilters) }
 function openItem(item: MediaItem) { selectedId.value = item.id; clearSaveError() }
@@ -150,16 +160,26 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
           </button>
         </nav>
 
-        <ShelfSpotlight v-if="filters.kind === 'all' && !hasFilters && !filters.demo" :key="spotlightDay" :items="spotlightBooks" @open="openItem" @read="openPrivate" />
-
-        <div v-if="filters.demo" class="demo-notice"><FlaskConical :size="16" /><span>示例</span><button class="text-button" @click="selectKind('all', false)">回到收藏</button></div>
+        <Transition name="spotlight-reveal">
+          <div v-if="filters.kind === 'all' && !hasFilters && !demoMode && spotlightBooks.length" class="spotlight-reveal">
+            <div class="spotlight-reveal-body">
+              <ShelfSpotlight :key="spotlightDay" :items="spotlightBooks" @open="openItem" @read="openPrivate" />
+            </div>
+          </div>
+        </Transition>
 
         <section class="library-section" aria-labelledby="library-title">
           <div class="library-heading">
-            <div class="library-title-row"><h1 id="library-title">{{ filters.topic || headline }}</h1><span>{{ filtered.length }}</span></div>
-            <div class="library-view">
-              <button class="icon-button" :class="{ active: filters.view === 'grid' }" aria-label="封面视图" title="封面" :aria-pressed="filters.view === 'grid'" @click="update({ view: 'grid' })"><LayoutGrid :size="18" /></button>
-              <button class="icon-button" :class="{ active: filters.view === 'list' }" aria-label="图文视图" title="图文" :aria-pressed="filters.view === 'list'" @click="update({ view: 'list' })"><List :size="20" /></button>
+            <div class="library-title-row"><h1 id="library-title" ref="libraryTitle" tabindex="-1">{{ filters.topic || headline }}</h1><span>{{ filtered.length }}</span></div>
+            <div class="library-actions">
+              <div v-if="demoMode" class="demo-mode">
+                <span><FlaskConical :size="14" aria-hidden="true" />示例</span>
+                <button class="demo-return" @click="toggleDemo"><ArrowLeft :size="15" aria-hidden="true" />回到收藏</button>
+              </div>
+              <div v-if="filters.kind !== 'notes'" class="library-view">
+                <button class="icon-button" :class="{ active: filters.view === 'grid' }" aria-label="封面视图" title="封面" :aria-pressed="filters.view === 'grid'" @click="update({ view: 'grid' })"><LayoutGrid :size="18" /></button>
+                <button class="icon-button" :class="{ active: filters.view === 'list' }" aria-label="图文视图" title="图文" :aria-pressed="filters.view === 'list'" @click="update({ view: 'list' })"><List :size="20" /></button>
+              </div>
             </div>
           </div>
           <div class="library-toolbar">
@@ -171,25 +191,25 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
               <SelectMenu :model-value="filters.sort" @update:model-value="update({ sort: $event })" label="排序" :options="sortOptions" compact><template #icon><ArrowDownWideNarrow :size="17" /></template></SelectMenu>
             </div>
           </div>
-          <div v-if="filters.kind === 'all' || filters.kind === 'book'" class="topic-chips" aria-label="主题书单">
+          <div v-if="(filters.kind === 'all' || filters.kind === 'book') && (topics.length || hasFilters)" class="topic-chips" aria-label="主题书单">
             <button v-for="collection in topics" :key="collection.name" :class="{ active: filters.topic === collection.name }" :aria-pressed="filters.topic === collection.name" @click="selectTopic(collection.name)"><component :is="collection.icon" :size="15" />{{ collection.label }}<small>{{ collection.count }}</small></button>
             <button v-if="hasFilters" class="clear-filters" aria-label="清除筛选" title="清除筛选" @click="reset"><RotateCcw :size="15" /></button>
           </div>
-          <TransitionGroup v-if="filtered.length" name="shelf" tag="div" class="media-grid" :class="{ 'media-grid--list': filters.view === 'list' || filters.kind === 'notes' }">
+          <TransitionGroup v-if="filtered.length" :key="demoMode ? 'examples' : 'collection'" name="shelf" tag="div" class="media-grid" :class="{ 'media-grid--list': filters.view === 'list' || filters.kind === 'notes' }">
             <MediaCard v-for="item in filtered" :key="item.id" :item="item" :view="filters.kind === 'notes' ? 'list' : filters.view" @open="openItem" />
           </TransitionGroup>
           <div v-else class="empty-state">
-            <component :is="sectionIcons[filters.kind]" :size="34" />
+            <component :is="sectionIcons[filters.kind]" :size="34" aria-hidden="true" />
             <h2>{{ hasFilters ? '没有找到' : filters.kind === 'notes' ? '还没有札记' : `还没有${headline}` }}</h2>
             <button v-if="hasFilters" class="button" @click="reset">清除筛选</button>
-            <button v-else class="text-button" @click="update({ demo: true })">查看示例</button>
+            <button v-else-if="!demoMode" class="demo-return" @click="toggleDemo"><FlaskConical :size="15" aria-hidden="true" />查看示例</button>
           </div>
         </section>
-        <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="filters.demo ? '退出示例' : '查看示例'" title="示例" @click="selectKind('all', !filters.demo)"><FlaskConical :size="16" /></button></footer>
+        <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="demoMode ? '回到收藏' : '查看示例'" :title="demoMode ? '回到收藏' : '查看示例'" @click="toggleDemo"><FlaskConical :size="16" /></button></footer>
       </div>
     </main>
 
-    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" />
+    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" />
     <BaseDialog :open="aboutOpen" title="关于书架" @close="aboutOpen = false">
       <div class="about-copy">
         <BookOpen :size="30" />

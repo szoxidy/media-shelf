@@ -7,13 +7,15 @@ import { siteConfig } from '../src/config/site.ts'
 import {
   assertNoPrivateOutput,
   resolveSiteOrigin,
-  validateCatalogs,
+  validateReleaseCatalog,
   validateDistDirectory,
+  validateCatalogs,
 } from './build-safety.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.join(root, 'dist')
-const catalogs = validateCatalogs(root)
+const books = validateReleaseCatalog(root)
+validateCatalogs(root)
 const origin = resolveSiteOrigin(process.env.SITE_URL || siteConfig.defaultOrigin)
 if (fs.existsSync(destination)) {
   validateDistDirectory(destination)
@@ -22,6 +24,11 @@ if (fs.existsSync(destination)) {
   if (path.resolve(destination) !== path.resolve(root, 'dist') || !archived.startsWith(path.resolve(root, 'output') + path.sep) || fs.lstatSync(destination).isSymbolicLink()) throw Error('Unexpected build archive boundary')
   fs.mkdirSync(historyRoot, { recursive: true })
   fs.renameSync(destination, archived)
+  const history = fs.readdirSync(historyRoot, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name.startsWith('dist-'))
+    .map(entry => ({ entry, mtime: fs.statSync(path.join(historyRoot, entry.name)).mtimeMs }))
+    .sort((first, second) => second.mtime - first.mtime)
+  for (const { entry } of history.slice(40)) fs.rmSync(path.join(historyRoot, entry.name), { recursive: true, force: true })
 }
 await viteBuild()
 const fontLicenseDirectory = path.join(destination, 'assets/font-licenses')
@@ -44,14 +51,16 @@ fs.writeFileSync(path.join(destination, 'robots.txt'), `User-agent: *\nAllow: /\
 fs.writeFileSync(path.join(destination, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin.href}</loc></url></urlset>\n`)
 const files = fs.readdirSync(destination, { recursive: true }).filter(name => fs.statSync(path.join(destination, name)).isFile())
 assertNoPrivateOutput(files)
+validateDistDirectory(destination)
+if (files.some(name => /^covers[/\\]/.test(name))) throw Error('Local catalog covers reached the release output')
 const entryAssets = [...fs.readFileSync(htmlPath, 'utf8').matchAll(/(?:src|href)="\/(assets\/[^\"]+\.(?:js|css))"/g)].map(([, name]) => {
   const content = fs.readFileSync(path.join(destination, name))
   return { file: name, bytes: content.length, gzipBytes: gzipSync(content).length }
 })
 const summary = {
   verifiedAt: new Date().toISOString(), destination, domain: origin.hostname, canonical: origin.href,
-  publicEntries: catalogs.items.length, unmarked: catalogs.items.filter(item => item.status === 'unmarked').length,
-  covers: catalogs.items.filter(item => item.cover).length, files: files.length,
+  publicEntries: books.length, unmarked: books.filter(item => item.status === 'unmarked').length,
+  covers: 0, files: files.length,
   bytes: files.reduce((sum, name) => sum + fs.statSync(path.join(destination, name)).size, 0),
   privateFiles: 0, entryAssets,
   readerFonts: files.filter(name => name.endsWith('.woff2')).map(name => ({ file: name, bytes: fs.statSync(path.join(destination, name)).size })),

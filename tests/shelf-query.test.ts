@@ -44,3 +44,14 @@ test('同时更新控件、同页跳转和历史返回均从已生效的路由�
   await back
   assert.deepEqual(filters.value, { ...defaultShelfQuery, query: 'grid', view: 'list', status: 'current' })
 })
+
+test('来回切换示例时只改模式，不清空当前分类、视图和筛选', async () => {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ name: 'shelf', path: '/', component: {} }] })
+  const query = { kind: 'notes', q: '山月记', sort: 'title', status: 'done', view: 'list' }
+  await router.push({ name: 'shelf', query })
+  const { update } = useShelfQuery(router)
+  await update({ demo: true })
+  assert.deepEqual(router.currentRoute.value.query, { ...query, demo: '1' })
+  await update({ demo: false })
+  assert.deepEqual(router.currentRoute.value.query, query)
+})

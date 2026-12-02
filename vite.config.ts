@@ -1,8 +1,15 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { fileURLToPath } from 'node:url'
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [vue()],
+  publicDir: command === 'build' ? false : 'public',
+  resolve: {
+    alias: {
+      '#shelf-data': fileURLToPath(new URL(command === 'build' ? './data/public-books.json' : './data/media.json', import.meta.url)),
+    },
+  },
   server: { port: 4317, strictPort: true, watch: { usePolling: process.platform === 'win32', interval: 350 }, fs: { deny: ['.env', '.env.*', '**/.git/**', '**/output/**', '**/tools/**', '**/*.{epub,pdf,mobi,azw,azw3}'] } },
   preview: { port: 4317, strictPort: true },
   build: {
@@ -20,4 +27,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

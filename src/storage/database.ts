@@ -7,7 +7,7 @@ let pendingConnection: Promise<IDBDatabase> | undefined
 
 export function openDatabase(): Promise<IDBDatabase> {
   if (pendingConnection) return pendingConnection
-  pendingConnection = new Promise<IDBDatabase>((resolve, reject) => {
+  const connection = new Promise<IDBDatabase>((resolve, reject) => {
     if (!globalThis.indexedDB) {
       reject(Error('浏览器无法保存电子书，请允许保存网站数据后重试。'))
       return
@@ -23,52 +23,105 @@ export function openDatabase(): Promise<IDBDatabase> {
     request.onsuccess = () => {
       if (blocked) { request.result.close(); return }
       const database = request.result
-      database.onversionchange = () => { database.close(); pendingConnection = undefined }
+      const release = () => releaseConnection(connection)
+      database.onversionchange = () => { database.close(); release() }
+      database.onclose = release
       resolve(database)
     }
     request.onerror = () => reject(Error('无法打开本机书架，请检查网站存储权限。'))
     request.onblocked = () => { blocked = true; reject(Error('其他标签页还在使用旧版书架，请关闭后重试。')) }
   }).catch(error => {
-    pendingConnection = undefined
+    releaseConnection(connection)
     throw error
   })
-  return pendingConnection
+  pendingConnection = connection
+  return connection
+}
+
+function releaseConnection(connection: Promise<IDBDatabase>) {
+  if (pendingConnection === connection) pendingConnection = undefined
 }
 
 function transactionError(transaction: IDBTransaction, fallbackMessage: string) {
-  return Error(
-    transaction.error?.name === 'QuotaExceededError'
-      ? '本地存储空间不足，文件未能保存。'
-      : fallbackMessage,
-  )
+  const cause = transaction.error
+  if (cause?.name === 'QuotaExceededError') return Error('本地存储空间不足，文件未能保存。')
+  if (cause?.name === 'InvalidStateError') return cause
+  return Error(fallbackMessage)
 }
 
-export async function runStoreRequest<T>(
+function isInvalidStateError(cause: unknown) {
+  return cause instanceof DOMException && cause.name === 'InvalidStateError'
+    || cause instanceof Error && cause.name === 'InvalidStateError'
+}
+
+type StoreAttempt<T> =
+  | { retry: true; cause: unknown }
+  | { retry: false; promise: Promise<T> }
+
+function createStoreAttempt<T>(
+  database: IDBDatabase,
+  storeName: ShelfStoreName,
+  mode: IDBTransactionMode,
+  operation: (store: IDBObjectStore) => IDBRequest<T> | undefined,
+  fallbackMessage: string,
+): StoreAttempt<T> {
+  let transaction: IDBTransaction
+  try {
+    transaction = database.transaction(storeName, mode)
+  } catch (cause) {
+    if (isInvalidStateError(cause)) return { retry: true, cause }
+    throw cause
+  }
+
+  return {
+    retry: false,
+    promise: new Promise<T>((resolve, reject) => {
+      let request: IDBRequest<T> | undefined
+      transaction.oncomplete = () => resolve(request?.result as T)
+      transaction.onerror = transaction.onabort = () => reject(transactionError(transaction, fallbackMessage))
+      try {
+        request = operation(transaction.objectStore(storeName))
+      } catch (cause) {
+        reject(cause)
+      }
+    }),
+  }
+}
+
+async function runStoreOperation<T>(
+  storeName: ShelfStoreName,
+  mode: IDBTransactionMode,
+  operation: (store: IDBObjectStore) => IDBRequest<T> | undefined,
+  fallbackMessage: string,
+): Promise<T> {
+  const connection = openDatabase()
+  const first = createStoreAttempt(await connection, storeName, mode, operation, fallbackMessage)
+  if (!first.retry) return first.promise
+
+  releaseConnection(connection)
+  const retryConnection = openDatabase()
+  const retry = createStoreAttempt(await retryConnection, storeName, mode, operation, fallbackMessage)
+  if (retry.retry) throw retry.cause
+  return retry.promise
+}
+
+export function runStoreRequest<T>(
   storeName: ShelfStoreName,
   mode: IDBTransactionMode,
   operation: (store: IDBObjectStore) => IDBRequest<T>,
   fallbackMessage = '浏览器未确认保存，请重试。',
 ): Promise<T> {
-  const database = await openDatabase()
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(storeName, mode)
-    const request = operation(transaction.objectStore(storeName))
-    transaction.oncomplete = () => resolve(request.result)
-    transaction.onerror = transaction.onabort = () => reject(transactionError(transaction, fallbackMessage))
-  })
+  return runStoreOperation(storeName, mode, operation, fallbackMessage)
 }
 
-export async function runStoreTransaction(
+export function runStoreTransaction(
   storeName: ShelfStoreName,
   mode: IDBTransactionMode,
   operation: (store: IDBObjectStore) => void,
   fallbackMessage = '浏览器未确认保存，请重试。',
 ): Promise<void> {
-  const database = await openDatabase()
-  return new Promise((resolve, reject) => {
-    const transaction = database.transaction(storeName, mode)
-    operation(transaction.objectStore(storeName))
-    transaction.oncomplete = () => resolve()
-    transaction.onerror = transaction.onabort = () => reject(transactionError(transaction, fallbackMessage))
-  })
+  return runStoreOperation<void>(storeName, mode, store => {
+    operation(store)
+    return undefined
+  }, fallbackMessage)
 }
