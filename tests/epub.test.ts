@@ -1,6 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
+import type { TestContext } from 'node:test'
+import { setImmediate as nextTurn } from 'node:timers/promises'
+import { createRenderer, nextTick, ref, shallowRef, watch } from 'vue'
+import type { PrivateBook } from '../src/domain/ebook-file.ts'
+import { defaultReaderPreferences } from '../src/domain/reader-preferences.ts'
 import {
   buildEpubTypographyStyles,
   flattenEpubToc,
@@ -119,11 +124,7 @@ test('URI-encoded chapter names retain spaces, parentheses and section anchors',
   assert.equal(normalizeEpubNavigation([{ id: 'invalid', label: 'Invalid', href: 'bad%name.html' }], '/', () => false)[0].href, 'bad%name.html')
 })
 
-test('a real in-memory EPUB opens without requesting its bytes as a URL', async t => {
-  // Only the browser URL helpers are needed to inspect the ZIP in this Node test.
-  const previous = Object.getOwnPropertyDescriptor(globalThis, 'window')
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: { URL, decodeURIComponent } })
-  t.after(() => { if (previous) Object.defineProperty(globalThis, 'window', previous); else Reflect.deleteProperty(globalThis, 'window') })
+async function createEpubFixture() {
   const zip = new JSZip()
   zip.file('mimetype', 'application/epub+zip')
   zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
@@ -131,10 +132,21 @@ test('a real in-memory EPUB opens without requesting its bytes as a URL', async 
   zip.file('OEBPS/chapter.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One chapter</title></head><body><h1 id="first">Readable local book</h1></body></html>')
   zip.file('OEBPS/toc.ncx', '<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="test-ebook"/></head><docTitle><text>Local EPUB regression fixture</text></docTitle><navMap><navPoint id="chapter" playOrder="1"><navLabel><text>One chapter</text></navLabel><content src="OEBPS/chapter.xhtml#first"/></navPoint></navMap></ncx>')
   const bytes = await zip.generateAsync({ type: 'arraybuffer' })
+  return new Blob([bytes], { type: 'application/epub+zip' })
+}
+
+function stubGlobal(t: TestContext, key: string, value: unknown) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+  Object.defineProperty(globalThis, key, { configurable: true, value })
+  t.after(() => { if (previous) Object.defineProperty(globalThis, key, previous); else Reflect.deleteProperty(globalThis, key) })
+}
+
+test('a real in-memory EPUB opens without requesting its bytes as a URL', async t => {
+  stubGlobal(t, 'window', { URL, decodeURIComponent })
   let requests = 0
   const book = ePub({ requestMethod: async () => { requests++; throw Error('Local EPUB attempted a network request') } })
   try {
-    await openLocalEpub(book, new Blob([bytes], { type: 'application/epub+zip' }))
+    await openLocalEpub(book, await createEpubFixture())
     await book.opened
     assert.equal((await book.loaded.metadata).title, 'Local EPUB regression fixture')
     assert.equal((await book.loaded.navigation).toc[0].label, 'One chapter')
@@ -145,6 +157,220 @@ test('a real in-memory EPUB opens without requesting its bytes as a URL', async 
     assert.ok(book.spine.get(normalized[0].href))
     assert.equal(requests, 0)
   } finally { book.destroy() }
+})
+
+function deferred() {
+  let resolve!: () => void
+  let reject!: (cause: Error) => void
+  const promise = new Promise<void>((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+// 运行实际 composable、Vue watcher 和内存 EPUB。仅控制渲染边界，复现指定的完成顺序。
+async function mountReader(t: TestContext) {
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  stubGlobal(t, 'window', { URL, decodeURIComponent })
+  stubGlobal(t, 'requestAnimationFrame', setImmediate)
+  stubGlobal(t, 'cancelAnimationFrame', clearImmediate)
+  stubGlobal(t, 'matchMedia', () => ({ matches: true }))
+  const writes: [string, string][] = []
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: (key: string, value: string) => writes.push([key, value]) })
+  // Node 原生 TS 测试需对应 Vite 的资源 URL 和 epubjs 的 CommonJS 默认导出。
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  const noop = () => {}
+  const cfi = (page: number) => `epubcfi(/6/2!/4/2:${page})`
+  let page = 1
+  const location = () => {
+    const point = { cfi: cfi(page), index: 0, displayed: { page, total: 10 } }
+    return { start: point, end: point, atStart: page === 1, atEnd: false }
+  }
+  let relocate = (_location: ReturnType<typeof location>) => {}
+  const displays: string[] = []
+  const rendition = {
+    settings: { flow: 'paginated', spread: 'none' },
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: t.mock.fn(noop) },
+    on: (_event: string, listener: typeof relocate) => { relocate = listener },
+    q: { enqueue: async (action: () => void) => action() },
+    getContents: () => [],
+    currentLocation: location,
+    display: async (target = '') => {
+      displays.push(target)
+      page = target === 'chapter.xhtml#second' ? 2 : Number(target.match(/:(\d+)\)$/)?.[1] ?? 1)
+      relocate(location())
+    },
+    next: async () => { page++; relocate(location()) },
+    flow(value: string) { this.settings.flow = value },
+    reportLocation: async () => { relocate(location()) },
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', () => rendition)
+  const file = shallowRef<PrivateBook | null>({ id: 'test', filename: 'test.epub', format: 'epub', blob: await createEpubFixture(),
+    size: 1, addedAt: '', entryId: null, trashed: false })
+  const preferences = ref(defaultReaderPreferences(800, false))
+  let reader!: ReturnType<typeof useEpubReader>
+  const settled = t.mock.fn(noop)
+  const node = () => ({})
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({ file, preferences, host: shallowRef({ clientWidth: 800, clientHeight: 600,
+      getBoundingClientRect: node } as HTMLElement), readerTheme: ref('paper'), doublePage: ref(false),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: settled })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>((resolve, reject) => watch(reader.loading, loading => {
+    if (!loading) reader.error.value ? reject(Error(reader.error.value)) : resolve()
+  }))
+  assert.equal(reader.ready.value, true)
+  writes.length = 0
+  displays.length = 0
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  return { reader, rendition, preferences, file, displays, writes, cfi, settled }
+}
+
+test('跳章未落定时合并字体、字号和阅读模式，落定后只按目标页排版', async t => {
+  const { reader, rendition, preferences, displays, writes, cfi } = await mountReader(t)
+  const blocked = deferred()
+  const display = rendition.display.bind(rendition)
+  t.mock.method(rendition, 'display', async (target: string) => {
+    if (target === 'chapter.xhtml#second') await blocked.promise
+    await display(target)
+  })
+  const navigation = reader.navigate('chapter.xhtml#second')
+  await nextTurn()
+  preferences.value.font = 'sans'
+  preferences.value.fontSize = 25
+  preferences.value.flow = 'scrolled-doc'
+  await nextTick()
+  t.mock.timers.tick(1000)
+  await nextTurn()
+  assert.deepEqual(displays, [])
+  assert.equal(writes.length, 0)
+  assert.equal(rendition.settings.flow, 'paginated')
+  blocked.resolve()
+  assert.equal(await navigation, true)
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(rendition.settings.flow, 'scrolled-doc')
+  assert.deepEqual(displays, ['chapter.xhtml#second', cfi(2)])
+  assert.ok(rendition.themes.override.mock.calls.some(call => (call.arguments as unknown[]).includes('25px')))
+  assert.deepEqual([...new Set(writes.map(([, value]) => value))], [cfi(2)])
+  assert.equal(reader.reflowing.value, false)
+})
+
+test('跳章中断已开始的重排，旧重排迟到的失败不能结束新排版或改写断点', async t => {
+  const { reader, rendition, displays, writes, cfi, settled } = await mountReader(t)
+  const blocked = deferred()
+  const report = t.mock.method(rendition, 'reportLocation', () => blocked.promise)
+  reader.scheduleLayout()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(report.mock.callCount(), 1)
+  assert.equal(await reader.navigate('chapter.xhtml#second'), true)
+  writes.length = 0
+  const before = settled.mock.callCount()
+  blocked.reject(Error('stale layout'))
+  await nextTurn()
+  assert.equal(reader.error.value, '')
+  assert.equal(reader.reflowing.value, true)
+  assert.equal(settled.mock.callCount(), before)
+  assert.equal(writes.length, 0)
+  report.mock.restore()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(displays.at(-1), cfi(2))
+  assert.equal(writes.at(-1)?.[1], cfi(2))
+  assert.equal(settled.mock.callCount(), before + 1)
+})
+
+test('旧字体加载晚于跳章和新字体完成时，不回退字体、不再写入旧位置', async t => {
+  const { reader, rendition, preferences, writes } = await mountReader(t)
+  const blocked = deferred()
+  const load = t.mock.fn(() => blocked.promise)
+  stubGlobal(t, 'FontFace', class { load = load })
+  preferences.value.font = 'song'
+  await nextTick()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(load.mock.callCount(), 1)
+  assert.equal(await reader.navigate('chapter.xhtml#second'), true)
+  preferences.value.font = 'sans'
+  await nextTick()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  const overrides = rendition.themes.override.mock.callCount()
+  writes.length = 0
+  blocked.reject(Error('font unavailable'))
+  await nextTurn()
+  assert.equal(preferences.value.font, 'sans')
+  assert.equal(rendition.themes.override.mock.callCount(), overrides)
+  assert.equal(writes.length, 0)
+  assert.equal(reader.reflowing.value, false)
+})
+
+test('旧跳章成功返回时，不再查询旧片段、写入断点或抢占新章节的排版', async t => {
+  const { reader, rendition, preferences, writes, cfi } = await mountReader(t)
+  const blocked = deferred()
+  const display = rendition.display.bind(rendition)
+  t.mock.method(rendition, 'display', (target: string) => target.endsWith('#old') ? blocked.promise : display(target))
+  const stale = reader.navigate('chapter.xhtml#old')
+  await nextTurn()
+  assert.equal(await reader.navigate('chapter.xhtml#second'), true)
+  preferences.value.flow = 'scrolled-doc'
+  await nextTick()
+  const contents = t.mock.method(rendition, 'getContents')
+  writes.length = 0
+  blocked.resolve()
+  assert.equal(await stale, false)
+  assert.equal(contents.mock.callCount(), 0)
+  assert.equal(writes.length, 0)
+  assert.equal(reader.reflowing.value, true)
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(rendition.settings.flow, 'scrolled-doc')
+  assert.equal(writes.at(-1)?.[1], cfi(2))
+})
+
+test('翻页和重复跳章只允许最新操作收尾，关书后的迟到回调不能写位置或报错', async t => {
+  const { reader, rendition, writes, cfi, file } = await mountReader(t)
+  const pageTurn = deferred()
+  t.mock.method(rendition, 'next', () => pageTurn.promise)
+  const turning = reader.turn('next')
+  await nextTurn()
+  const first = deferred()
+  const display = rendition.display.bind(rendition)
+  t.mock.method(rendition, 'display', (target: string) => target === 'first' ? first.promise : display(target))
+  const stale = reader.navigate('first')
+  await nextTurn()
+  assert.equal(await reader.navigate('chapter.xhtml#second'), true)
+  first.reject(Error('old chapter'))
+  assert.equal(await stale, false)
+  assert.equal(reader.error.value, '')
+  assert.deepEqual(writes, [['shelf-position-test', cfi(2)]])
+  file.value = null
+  await nextTick()
+  await rendition.reportLocation()
+  pageTurn.reject(Error('closed book'))
+  await turning
+  assert.equal(reader.error.value, '')
+  assert.equal(reader.position.value, '')
+  assert.equal(reader.turning.value, false)
+  assert.equal(await reader.navigate('chapter.xhtml'), false)
+  assert.equal(writes.length, 1)
 })
 
 test('flattenEpubToc and resolveActiveChapterHref match fragments and split-section chapters', () => {

@@ -17,6 +17,7 @@ import ShelfSpotlight from '../components/ShelfSpotlight.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import MediaDetail from '../components/MediaDetail.vue'
+import ReviewText from '../components/ReviewText.vue'
 import { isMediaKind, shelfStatuses, statusLabel } from '../domain/library.ts'
 import type { MediaItem, ShelfStatus } from '../domain/library.ts'
 import { belongsToSection, clearedFilters, featuredTopics, filterMedia, sectionLabels, sortOptions } from '../domain/shelf-query.ts'
@@ -32,7 +33,8 @@ const { message: toast, notify } = useToast()
 const { day: spotlightDay } = useDailySpotlight()
 const demoMode = computed(() => filters.value.demo)
 const libraryTitle = ref<HTMLHeadingElement>()
-const { items, records, saveError, exportHref, saveRecord, removeRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
+const archiveOpen = ref(false)
+const { items, records, archivedRecords, saveError, exportHref, saveRecord, removeRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
@@ -146,6 +148,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
           <button class="icon-button" popovertarget="shelf-tools" aria-label="书架工具" title="书架工具"><Ellipsis :size="22" /></button>
           <div id="shelf-tools" ref="toolsPanel" popover class="tools-menu">
             <a :href="exportHref" :download="filters.demo ? 'shelf-examples.json' : 'shelf-collection.json'" @click="toolsPanel?.hidePopover()"><Download :size="18" /><span>导出清单</span></a>
+            <button v-if="archivedRecords.length" @click="archiveOpen = true; toolsPanel?.hidePopover()"><NotebookPen :size="18" /><span>旧版收藏记录</span></button>
             <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
             <button @click="aboutOpen = true; toolsPanel?.hidePopover()"><Info :size="18" /><span>关于</span></button>
           </div>
@@ -176,6 +179,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
                 <span><FlaskConical :size="14" aria-hidden="true" />示例</span>
                 <button class="demo-return" @click="toggleDemo"><ArrowLeft :size="15" aria-hidden="true" />回到收藏</button>
               </div>
+              <button v-if="filters.kind === 'notes' && archivedRecords.length" class="text-button" @click="archiveOpen = true"><NotebookPen :size="15" />旧版收藏记录 · {{ archivedRecords.length }}</button>
               <div v-if="filters.kind !== 'notes'" class="library-view">
                 <button class="icon-button" :class="{ active: filters.view === 'grid' }" aria-label="封面视图" title="封面" :aria-pressed="filters.view === 'grid'" @click="update({ view: 'grid' })"><LayoutGrid :size="18" /></button>
                 <button class="icon-button" :class="{ active: filters.view === 'list' }" aria-label="图文视图" title="图文" :aria-pressed="filters.view === 'list'" @click="update({ view: 'list' })"><List :size="20" /></button>
@@ -200,9 +204,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
           </TransitionGroup>
           <div v-else class="empty-state">
             <component :is="sectionIcons[filters.kind]" :size="34" aria-hidden="true" />
-            <h2>{{ hasFilters ? '没有找到' : filters.kind === 'notes' ? '还没有札记' : `还没有${headline}` }}</h2>
+            <h2>{{ hasFilters ? '没有找到' : filters.kind === 'notes' ? (archivedRecords.length ? '当前书单还没有札记' : '还没有札记') : `还没有${headline}` }}</h2>
             <button v-if="hasFilters" class="button" @click="reset">清除筛选</button>
-            <button v-else-if="!demoMode" class="demo-return" @click="toggleDemo"><FlaskConical :size="15" aria-hidden="true" />查看示例</button>
+            <button v-else-if="!demoMode && !(filters.kind === 'notes' && archivedRecords.length)" class="demo-return" @click="toggleDemo"><FlaskConical :size="15" aria-hidden="true" />查看示例</button>
           </div>
         </section>
         <footer class="page-footer"><span>{{ siteConfig.owner }}</span><button class="icon-button" aria-label="关于书架" title="关于" @click="aboutOpen = true"><Info :size="16" /></button><button class="icon-button" :aria-label="demoMode ? '回到收藏' : '查看示例'" :title="demoMode ? '回到收藏' : '查看示例'" @click="toggleDemo"><FlaskConical :size="16" /></button></footer>
@@ -210,6 +214,16 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
     </main>
 
     <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" />
+    <BaseDialog :open="archiveOpen" title="旧版收藏记录" @close="archiveOpen = false">
+      <div class="archive-records">
+        <h2>旧版收藏记录</h2>
+        <article v-for="record in archivedRecords" :key="record.id" class="detail-section">
+          <h3>{{ record.id }}</h3>
+          <p>{{ [statusLabel({ kind: 'book', status: record.status }), record.score === undefined ? '' : `${record.score} / 10`, record.date].filter(Boolean).join(' · ') }}</p>
+          <ReviewText v-if="record.review" :text="record.review" :spoiler="record.spoiler" />
+        </article>
+      </div>
+    </BaseDialog>
     <BaseDialog :open="aboutOpen" title="关于书架" @close="aboutOpen = false">
       <div class="about-copy">
         <BookOpen :size="30" />

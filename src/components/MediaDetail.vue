@@ -54,7 +54,7 @@ function save() {
               <label class="record-form__full">感想<textarea v-model="draft.review" rows="5" placeholder="留下一点想法。" maxlength="20000"></textarea></label>
               <label class="checkbox-label record-form__full"><input v-model="draft.spoiler" type="checkbox">包含剧透</label>
               <p v-if="saveError" class="form-error record-form__full" role="alert">{{ saveError }}</p>
-              <div class="record-form__footer"><button v-if="local && !demo" class="text-button record-reset" type="button" @click="emit('reset', item.id)"><Trash2 :size="14" />清除记录</button><small v-else>仅保存于本机</small><button class="button button--primary" type="submit"><Save :size="15" />保存</button></div>
+              <div class="record-form__footer"><button v-if="local && !demo" class="text-button record-reset" type="button" @click="emit('reset', item.id)"><Trash2 :size="14" />清除记录</button><small v-else>{{ demo ? '示例修改仅在当前页面保留' : '仅保存于本机' }}</small><button class="button button--primary" type="submit"><Save :size="15" />保存</button></div>
             </form>
           </Transition>
         </section>
