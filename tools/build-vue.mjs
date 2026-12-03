@@ -14,8 +14,8 @@ import {
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.join(root, 'dist')
-const books = validateReleaseCatalog(root)
-validateCatalogs(root)
+const { items } = validateCatalogs(root)
+const books = validateReleaseCatalog(root, items)
 const origin = resolveSiteOrigin(process.env.SITE_URL || siteConfig.defaultOrigin)
 if (fs.existsSync(destination)) {
   validateDistDirectory(destination)
@@ -25,10 +25,13 @@ if (fs.existsSync(destination)) {
   fs.mkdirSync(historyRoot, { recursive: true })
   fs.renameSync(destination, archived)
   const history = fs.readdirSync(historyRoot, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && entry.name.startsWith('dist-'))
-    .map(entry => ({ entry, mtime: fs.statSync(path.join(historyRoot, entry.name)).mtimeMs }))
-    .sort((first, second) => second.mtime - first.mtime)
-  for (const { entry } of history.slice(40)) fs.rmSync(path.join(historyRoot, entry.name), { recursive: true, force: true })
+    .filter(entry => entry.isDirectory() && /^dist-\d{13}$/.test(entry.name))
+    .sort((first, second) => second.name.localeCompare(first.name))
+  for (const entry of history.slice(40)) {
+    const expired = path.join(historyRoot, entry.name)
+    validateDistDirectory(expired)
+    fs.rmSync(expired, { recursive: true })
+  }
 }
 await viteBuild()
 const fontLicenseDirectory = path.join(destination, 'assets/font-licenses')

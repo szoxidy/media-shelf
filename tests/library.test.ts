@@ -128,6 +128,33 @@ test('release authors and reading links come from a separate catalog without loc
   assert.ok(release.every(book => book.readingUrl?.startsWith('https://') && !book.cover))
   assert.equal(dailySpotlight(release, '2026-11-27').length, release.length)
 })
+test('release catalog rejects extra root fields and local catalog overlap', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-release-test-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(directory, 'data'))
+  const item = { id: 'public-test', kind: 'book', status: 'unmarked', title: '公开书', tags: [], readingUrl: 'https://zh.wikisource.org/wiki/Test' }
+  const file = path.join(directory, 'data/public-books.json')
+  fs.writeFileSync(file, JSON.stringify({ items: [item] }))
+  assert.deepEqual(validateReleaseCatalog(directory, []), [item])
+  fs.writeFileSync(file, JSON.stringify({ items: [item], private: true }))
+  assert.throws(() => validateReleaseCatalog(directory, []), /Unexpected release catalog field/)
+  fs.writeFileSync(file, JSON.stringify({ items: [item] }))
+  assert.throws(() => validateReleaseCatalog(directory, normalize([{ ...entry, title: item.title }])), /overlap/)
+  assert.throws(() => validateReleaseCatalog(directory, normalize([{ ...entry, id: item.id }])), /overlap/)
+})
+test('only declared example covers are eligible for the release build', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-example-assets-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const covers = path.join(directory, 'src/assets/example-covers')
+  fs.mkdirSync(covers, { recursive: true })
+  fs.mkdirSync(path.join(directory, 'data'))
+  fs.writeFileSync(path.join(directory, 'data/media.json'), JSON.stringify({ items: [] }))
+  fs.writeFileSync(path.join(directory, 'data/examples.json'), JSON.stringify([{ ...entry, id: 'example-a' }]))
+  assert.throws(() => validateCatalogs(directory), /Missing example cover/)
+  fs.writeFileSync(path.join(covers, 'example-a.svg'), '<svg/>')
+  fs.writeFileSync(path.join(covers, 'draft.svg'), '<svg/>')
+  assert.throws(() => validateCatalogs(directory), /Undeclared example cover/)
+})
 test('私架按当前归档状态筛选，并在该状态内搜索', () => {
   const catalog = createBookCatalog([])
   const editions = [

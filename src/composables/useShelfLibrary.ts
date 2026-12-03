@@ -16,6 +16,9 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     return record ? { ...item, ...record } : item
   }))
 
+  const catalogIds = new Set(publicItems.map(item => item.id))
+  const archivedRecords = computed(() => demo.value ? [] : Object.values(records.value).filter(record => !catalogIds.has(record.id)))
+
   function clearSaveError() {
     saveError.value = ''
   }
@@ -47,21 +50,25 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
         await savePersonalRecord(record)
         records.value = { ...records.value, [record.id]: record }
       }
-      onNotice('已保存')
+      onNotice(demo.value ? '已更新示例，离开页面后还原' : '已保存')
     } catch (cause) {
       saveError.value = cause instanceof Error ? cause.message : '保存失败，请重试。'
     }
   }
 
-  watch(items, value => {
+  watch([items, archivedRecords], ([value, archived]) => {
     if (exportHref.value) URL.revokeObjectURL(exportHref.value)
-    exportHref.value = URL.createObjectURL(new Blob([JSON.stringify({ items: value }, null, 2)], { type: 'application/json' }))
+    const data = archived.length ? { items: value, archivedRecords: archived } : { items: value }
+    exportHref.value = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
   }, { immediate: true })
 
   onMounted(async () => {
     try {
       const loaded = await listPersonalRecords()
-      if (active) records.value = Object.fromEntries(loaded.map(record => [record.id, record]))
+      if (!active) return
+      const historicalExamples = loaded.filter(record => record.id.startsWith('example-'))
+      demoRecords.value = { ...Object.fromEntries(historicalExamples.map(record => [record.id, record])), ...demoRecords.value }
+      records.value = Object.fromEntries(loaded.filter(record => !record.id.startsWith('example-')).map(record => [record.id, record]))
     } catch {
       if (active) onNotice('本机存储暂时不可用')
     }
@@ -72,5 +79,5 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     if (exportHref.value) URL.revokeObjectURL(exportHref.value)
   })
 
-  return { items, records, saveError, exportHref, saveRecord, removeRecord, clearSaveError }
+  return { items, records, archivedRecords, saveError, exportHref, saveRecord, removeRecord, clearSaveError }
 }

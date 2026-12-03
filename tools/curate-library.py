@@ -56,9 +56,11 @@ for item in source['items']:
     signature = (item['title'], item.get('subtitle', ''), hashlib.sha256(cover_file.read_bytes()).hexdigest() if cover_file.is_file() else item['id'])
     if signature in seen: continue
     seen.add(signature)
-    for field in ['status', 'review', 'score', 'date', 'spoiler', 'sourceUrl', 'reviewUrl']:
+    for field in ['summary', 'status', 'review', 'score', 'date', 'spoiler', 'sourceUrl', 'reviewUrl']:
         if field in existing.get(item['id'], {}): item[field] = existing[item['id']][field]
     items.append(item)
+extracted_ids = {item['id'] for item in source['items']}
+items.extend(item for key, item in existing.items() if key not in extracted_ids)
 order = ['思考，快与慢', '非暴力沟通', '自控力', '亲密关系', '被讨厌的勇气', '存在主义心理治疗', '影响力', '爱的艺术', '时间简史', '命定', '自卑与超越', '逃避自由']
 items.sort(key=lambda item: (order.index(item['title']) if item['title'] in order else len(order), item['title'], 0 if item.get('subtitle') == '第二版' else 1))
 primary, editions, titles = [], [], set()

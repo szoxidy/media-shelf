@@ -14,10 +14,11 @@ export interface VisibleReadingAnchor {
   viewportOffsetY: number
 }
 
-export interface EpubHorizontalScrollSettings {
-  direction?: string
-  rtlScrollType?: string
-  writingMode?: string
+// 0.3.93 的 RTL moveTo 还依赖 view.width()，竖排则按 flow 切换轴和 delta。
+// iframe 内的物理坐标只用于普通横排；其余布局保留 manager.display 的原生目标。
+export function canSnapEpubOffset(manager?: { settings: { direction?: string }; writingMode?: string; layout?: { name?: string } }) {
+  return manager?.settings.direction === 'ltr' && manager.writingMode === 'horizontal-tb'
+    && manager.layout?.name !== 'pre-paginated'
 }
 
 export function createEpubContainerBinding(onInteraction: () => void) {
@@ -42,31 +43,17 @@ export function createEpubContainerBinding(onInteraction: () => void) {
   return { bind, unbind }
 }
 
-export function isEpubReaderOperationCurrent(
-  operationGeneration: number,
-  generation: number,
-  operationNavigationEpoch: number,
-  navigationEpoch: number,
-) {
-  return operationGeneration === generation && operationNavigationEpoch === navigationEpoch
-}
-
 export function resolveEpubHorizontalScrollOffset(
   offset: number,
   delta: number,
   container: { scrollWidth: number; clientWidth: number },
-  settings: EpubHorizontalScrollSettings,
   paginated: boolean,
 ) {
   if (!Number.isFinite(offset) || !Number.isFinite(delta) || delta <= 0) return null
   const viewportWidth = container.clientWidth || delta
   const extent = Math.max(0, container.scrollWidth - viewportWidth)
   const raw = paginated ? Math.floor(offset / delta) * delta : offset
-  const negative = settings.writingMode?.startsWith('vertical-rl')
-    || (settings.direction === 'rtl' && settings.rtlScrollType !== 'default')
-  const minimum = negative ? -extent : 0
-  const maximum = negative ? 0 : extent
-  return Math.max(minimum, Math.min(maximum, Math.round(raw)))
+  return Math.max(0, Math.min(extent, Math.round(raw)))
 }
 
 export function syncEpubFontFace(

@@ -76,12 +76,23 @@ export function validateCatalogs(project: string) {
   const declared = new Set([...items, ...examples].map(item => item.cover).filter((cover): cover is string => !!cover?.startsWith('/')))
   validatePublicDirectory(path.join(project, 'public'), declared)
   for (const cover of declared) if (!fs.existsSync(path.join(project, 'public', cover))) throw Error(`Missing declared cover: ${cover}`)
+  const coverDirectory = path.join(project, 'src/assets/example-covers')
+  const expected = new Set(examples.map(item => `${item.id}.svg`))
+  for (const entry of fs.readdirSync(coverDirectory, { withFileTypes: true })) {
+    if (!entry.isFile() || !expected.delete(entry.name)) throw Error(`Undeclared example cover: ${entry.name}`)
+  }
+  if (expected.size) throw Error(`Missing example cover: ${[...expected].join(', ')}`)
   return { items, examples }
 }
 
-export function validateReleaseCatalog(project: string) {
+export function validateReleaseCatalog(project: string, localItems = validateCatalogs(project).items) {
   const file = path.join(project, 'data/public-books.json')
-  const items = normalizeMedia(JSON.parse(fs.readFileSync(file, 'utf8')))
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'))
+  if (!data || Object.keys(data).some(key => key !== 'items')) throw Error('Unexpected release catalog field')
+  const items = normalizeMedia(data)
+  const localIds = new Set(localItems.map(item => item.id))
+  const localTitles = new Set(localItems.map(item => item.title))
+  if (items.some(item => localIds.has(item.id) || localTitles.has(item.title))) throw Error('Release and local catalogs overlap')
   const sources = new Set(['zh.wikisource.org', 'standardebooks.org'])
   if (!items.length || items.some(item => {
     const source = item.readingUrl && URL.parse(item.readingUrl)
