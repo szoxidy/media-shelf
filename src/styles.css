@@ -79,12 +79,11 @@ button, a { touch-action: manipulation; }
 .text-button { display: inline-flex; align-items: center; gap: 7px; color: var(--accent); }
 
 /* A hidden navigation panel; the content owns the available width. */
-.app-shell { --sidebar-width: 0px; min-height: 100dvh; overflow-x: clip; }
-.app-shell--expanded { --sidebar-width: 224px; }
-.main-content { margin-left: var(--sidebar-width); transition: margin-left .42s var(--ease); }
+.app-shell { min-height: 100dvh; overflow-x: clip; }
+.sidebar-toggle.icon-button, .sidebar, .sidebar-scrim { display: none; }
 .sidebar {
-  position: fixed; inset: 0 auto 0 0; z-index: 40; width: 224px;
-  display: flex; flex-direction: column; gap: 24px;
+  position: fixed; inset: 0 auto 0 0; z-index: 40; width: min(270px, 84vw);
+  flex-direction: column; gap: 24px;
   padding: max(22px, env(safe-area-inset-top)) 14px max(22px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   overflow-y: auto; overscroll-behavior: contain;
   background: var(--surface); border-right: 1px solid var(--line);
@@ -110,7 +109,6 @@ button, a { touch-action: manipulation; }
 .private-nav > svg:last-child { margin-left: auto; }
 .sidebar-bottom { margin-top: auto; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; color: var(--muted); }
 .sidebar-bottom a { display: flex; align-items: center; gap: 7px; }
-.sidebar-scrim { display: none; }
 .page-topbar {
   position: sticky; top: 0; z-index: 20; height: calc(74px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) max(clamp(18px, 4vw, 56px), env(safe-area-inset-right)) 0 max(clamp(18px, 4vw, 56px), env(safe-area-inset-left));
@@ -232,7 +230,16 @@ button, a { touch-action: manipulation; }
 .card-cover-button { position: relative; display: block; width: 100%; padding: 12px 17px 15px; perspective: 800px; }
 .cover-art { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border-radius: 2px; }
 .cover-art > img, .cover-art > .cover-crop { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
-.cover-art.cover-art--public-edition { background: #3f5541; color: #f9f2dc; border: 1px solid #eee4c369; box-shadow: inset 0 0 0 4px #314837; font-family: Georgia, "Songti SC", SimSun, serif; }
+.cover-art--textual { container-type: inline-size; align-items: flex-start; justify-content: space-between; gap: 5px; padding: 10%; color: #f4eee2; border: 1px solid #ffffff38; text-align: left; }
+.cover-art--textual-movie { background: #474f49; }
+.cover-art--textual-tv { background: #4b4651; }
+.cover-text-cover__type { color: #e0cfae; font: 550 clamp(9px, 9cqw, 12px)/1.3 var(--font-ui); letter-spacing: .1em; }
+.cover-text-cover__title { width: 100%; flex: 1; align-content: center; overflow-wrap: anywhere; font: 650 clamp(11px, 20cqw, 32px)/1.26 Georgia, 'Songti SC', SimSun, serif; }
+.cover-text-cover__meta { display: grid; gap: 2px; width: 100%; color: #eee2d6; font: clamp(9px, 9cqw, 13px)/1.35 var(--font-ui); }
+.cover-text-cover__tags { width: 100%; border-top: 1px solid #ffffff46; padding-top: 4px; color: #e0cfae; font: clamp(9px, 9cqw, 12px)/1.3 var(--font-ui); }
+@container (max-width: 65px) {
+  .cover-text-cover__meta span:last-child, .cover-text-cover__tags { display: none; }
+}
 .card-cover-button .cover-art { height: auto; aspect-ratio: 7 / 10; }
 .card-cover-button .cover-art { filter: drop-shadow(4px 9px 7px #17202d23); transition: transform .4s var(--ease), filter .4s; transform-origin: left center; }
 .card-cover-button:hover .cover-art { transform: translateY(-6px) rotateY(-8deg); filter: drop-shadow(8px 14px 10px #17202d30); }
@@ -369,7 +376,7 @@ button, a { touch-action: manipulation; }
 .about-copy { padding: 12px 0; }
 .about-copy h2 { margin: 18px 0; }
 .about-copy p { line-height: 1.9; color: var(--subtle); margin-bottom: 15px; }
-.about-copy a { margin-top: 12px; }
+.about-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 
 /* Private books, kept in the browser */
 .private-header { display: flex; align-items: center; gap: 11px; padding-right: 38px; margin-bottom: 22px; }
@@ -562,7 +569,7 @@ body:has(.reader-view) { overflow: hidden; }
 .reader-chapter:hover, .reader-chapter[aria-current='location'] { color: var(--reader-accent); background: var(--reader-control); }
 .reader-panel-enter-active, .reader-panel-leave-active { transition: transform .3s var(--ease), opacity .2s; }
 .reader-panel-enter-from, .reader-panel-leave-to { transform: translateY(16px) scale(.98); opacity: 0; }
-.toast { position: fixed; z-index: 100; bottom: 25px; left: calc(50% + var(--sidebar-width) / 2); transform: translateX(-50%); display: flex; align-items: center; gap: 9px; max-width: calc(100vw - 32px); padding: 13px 20px; border: 1px solid var(--line); border-radius: 13px; color: var(--accent); background: var(--surface); box-shadow: var(--shadow); line-height: 1.8; }
+.toast { position: fixed; z-index: 100; bottom: 25px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; max-width: calc(100vw - 32px); padding: 13px 20px; border: 1px solid var(--line); border-radius: 13px; color: var(--accent); background: var(--surface); box-shadow: var(--shadow); line-height: 1.8; }
 .toast-enter-active, .toast-leave-active, .scrim-enter-active, .scrim-leave-active { transition: opacity .2s; }
 .toast-enter-from, .toast-leave-to, .scrim-enter-from, .scrim-leave-to { opacity: 0; }
 .theme-icon-enter-active, .theme-icon-leave-active { transition: transform .2s, opacity .15s; }
@@ -657,11 +664,11 @@ body:has(.reader-view) { overflow: hidden; }
   .media-grid--list { grid-template-columns: 1fr; gap: 0; }
 }
 @media (max-width: 960px) {
-  .main-content { margin-left: 0; }
-  .sidebar { width: min(270px, 84vw); }
+  .sidebar-toggle.icon-button, .sidebar { display: flex; }
+  .sidebar { transform: translateX(-100%); }
+  .app-shell--expanded .sidebar { transform: translateX(0); }
   .sidebar-scrim { display: block; position: fixed; inset: 0; z-index: 35; width: 100%; height: 100%; background: var(--overlay); backdrop-filter: blur(5px); }
   body:has(.sidebar-scrim) { overflow: hidden; }
-  .toast { left: 50%; }
 }
 @media (max-width: 800px) {
   .private-books-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

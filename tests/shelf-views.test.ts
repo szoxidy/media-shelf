@@ -11,6 +11,7 @@ import { normalizeMedia } from '../src/domain/library.ts'
 import type { MediaItem } from '../src/domain/library.ts'
 import type * as ReaderPreferences from '../src/domain/reader-preferences.ts'
 import examples from '../data/examples.json' with { type: 'json' }
+import publicCatalog from '../data/public-catalog.json' with { type: 'json' }
 
 let server: ViteDevServer
 let cacheDir: string
@@ -93,6 +94,22 @@ test('所有示例都有独立的站内封面，不进入通用占位分支', as
     sources.add(cover[1])
   }
   assert.equal(sources.size, examples.length)
+})
+
+test('公开书目使用本地书影，影视使用原创文字封面', async () => {
+  const { default: CoverImage } = await server.ssrLoadModule('/src/components/CoverImage.vue')
+  const items = normalizeMedia(publicCatalog)
+  for (const item of items.filter(item => item.kind === 'book')) {
+    const html = await renderToString(h(CoverImage, { item }))
+    assert.doesNotMatch(html, /cover-art--fallback/)
+    assert.match(html, /public-covers\//)
+  }
+  for (const item of items.filter(item => item.kind !== 'book')) {
+    const html = await renderToString(h(CoverImage, { item }))
+    assert.match(html, /cover-art--textual/)
+    assert.match(html, new RegExp(item.title))
+    assert.doesNotMatch(html, /<img\b/)
+  }
 })
 
 test('下拉菜单在窄屏靠边对齐，在横屏缩短滚动区并让开触发按钮', async () => {

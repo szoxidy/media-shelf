@@ -1,0 +1,155 @@
+{
+  "items": [
+    {
+      "id": "public-analects",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "论语",
+      "creator": "孔子及其弟子",
+      "tags": ["思想", "关系与沟通"],
+      "summary": "孔子和弟子问答中的片段，谈学习、交友、待人和做事。可以从《学而》或《里仁》入手，每读一章，想想这句话是在回答谁的问题。",
+      "readingUrl": "https://zh.wikisource.org/wiki/論語"
+    },
+    {
+      "id": "public-zhuangzi",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "庄子",
+      "creator": "庄周及其后学",
+      "tags": ["思想", "认知与决策"],
+      "summary": "从鲲鹏、梦蝶到庖丁，庄子借寓言追问人如何看待变化、差异与自由。初读可以从内篇的《逍遥游》和《养生主》开始。",
+      "readingUrl": "https://zh.wikisource.org/wiki/莊子"
+    },
+    {
+      "id": "public-records-of-the-grand-historian",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "史记",
+      "creator": "司马迁",
+      "tags": ["历史", "认知与决策"],
+      "summary": "本纪、世家和列传从不同人物的立场讲述同一段历史。可以把《项羽本纪》与《高祖本纪》对照着读，看看楚汉之争在两条叙事里如何展开。",
+      "readingUrl": "https://zh.wikisource.org/wiki/史記"
+    },
+    {
+      "id": "public-three-hundred-tang-poems",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "唐诗三百首",
+      "creator": "孙洙、徐兰英 编",
+      "tags": ["诗歌", "文学"],
+      "summary": "按古诗、乐府、律诗和绝句编排的唐诗选本。山水、送别与边塞各有不同声调，适合从一首熟悉的绝句读起，再顺着诗人或题材往下找。",
+      "readingUrl": "https://zh.wikisource.org/wiki/唐詩三百首"
+    },
+    {
+      "id": "public-pride-and-prejudice",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "傲慢与偏见",
+      "subtitle": "Pride and Prejudice · 英文原版",
+      "creator": "简·奥斯汀",
+      "year": "1813",
+      "tags": ["小说", "关系与沟通"],
+      "summary": "伊丽莎白与达西的几次相遇，让两人重新审视自己对彼此的判断。奥斯汀通过家常对话写出婚姻、财产和体面如何影响人物的选择。",
+      "readingUrl": "https://standardebooks.org/ebooks/jane-austen/pride-and-prejudice/text"
+    },
+    {
+      "id": "public-shawshank",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "肖申克的救赎",
+      "creator": "弗兰克·德拉邦特",
+      "year": "1994",
+      "tags": ["剧情", "犯罪"],
+      "summary": "一段漫长的囚禁生活里，安迪用知识、耐心和对自由的坚持重新安排自己的命运。",
+      "sourceUrl": "https://movie.douban.com/subject/1292052/"
+    },
+    {
+      "id": "public-farewell-my-concubine",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "霸王别姬",
+      "creator": "陈凯歌",
+      "year": "1993",
+      "tags": ["剧情", "爱情", "戏曲"],
+      "summary": "两位京剧伶人在时代变迁和舞台人生之间相互映照，戏里戏外的身份边界逐渐模糊。",
+      "sourceUrl": "https://movie.douban.com/subject/1291546/"
+    },
+    {
+      "id": "public-interstellar",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "星际穿越",
+      "creator": "克里斯托弗·诺兰",
+      "year": "2014",
+      "tags": ["剧情", "科幻", "冒险"],
+      "summary": "地球环境濒临极限时，一支队伍穿越虫洞寻找新的栖居地，也重新理解了时间、距离和亲情。",
+      "sourceUrl": "https://movie.douban.com/subject/1889243/"
+    },
+    {
+      "id": "public-spirited-away",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "千与千寻",
+      "creator": "宫崎骏",
+      "year": "2001",
+      "tags": ["动画", "奇幻", "成长"],
+      "summary": "千寻在陌生的神灵世界里寻找父母，也在一次次工作和选择中找回自己的名字与勇气。",
+      "sourceUrl": "https://movie.douban.com/subject/1291561/"
+    },
+    {
+      "id": "public-truman-show",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "楚门的世界",
+      "creator": "彼得·威尔",
+      "year": "1998",
+      "tags": ["剧情", "科幻"],
+      "summary": "一个看似平凡的人逐渐发现，自己的生活可能一直被安排在镜头和布景之中。",
+      "sourceUrl": "https://movie.douban.com/subject/1292064/"
+    },
+    {
+      "id": "public-reply-1988",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "请回答1988",
+      "creator": "申元浩、李有静",
+      "year": "2015",
+      "tags": ["剧情", "喜剧", "家庭"],
+      "summary": "双门洞的五个家庭在日常琐事、邻里往来和青春心事中一起长大，时间也从街坊的细节里慢慢流过。",
+      "sourceUrl": "https://movie.douban.com/subject/26302614/"
+    },
+    {
+      "id": "public-long-season",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "漫长的季节",
+      "creator": "辛爽",
+      "year": "2023",
+      "tags": ["剧情", "悬疑", "犯罪"],
+      "summary": "一桩旧案把几个人重新带回东北小城，他们在多年后的追索里面对记忆、失去和迟来的答案。",
+      "sourceUrl": "https://movie.douban.com/subject/35588177/"
+    },
+    {
+      "id": "public-breaking-bad",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "绝命毒师 第一季",
+      "creator": "文斯·吉里根",
+      "year": "2008",
+      "tags": ["剧情", "犯罪", "黑色幽默"],
+      "summary": "一名化学教师在生活逼仄时走上制毒之路，能力、恐惧和欲望让他一步步改变自己与身边的人。",
+      "sourceUrl": "https://movie.douban.com/subject/2373195/"
+    },
+    {
+      "id": "public-chernobyl",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "切尔诺贝利",
+      "creator": "克雷格·麦辛、乔韩·瑞克",
+      "year": "2019",
+      "tags": ["剧情", "历史", "灾难"],
+      "summary": "核事故发生后，科学、权力与普通人的处境交织在一起，真相也成为必须承担的代价。",
+      "sourceUrl": "https://movie.douban.com/subject/27036770/"
+    }
+  ]
+}

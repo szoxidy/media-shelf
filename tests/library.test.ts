@@ -12,6 +12,7 @@ import { createBookCatalog, filterBookEditions, preferredCopy } from '../src/dom
 import { dailySpotlight, nextSpotlightDelay, spotlightDate } from '../src/domain/spotlight.ts'
 import {
   assertNoPrivateOutput,
+  countReleaseCovers,
   isAllowedDistFile,
   resolveSiteOrigin,
   validateCatalogs,
@@ -121,21 +122,42 @@ test('unmarked local materials remain truthful and their covers exist', () => {
   assert.ok(examples.every(item => item.id.startsWith('example-') && (!item.review || item.review.startsWith('示例'))))
   assert.ok(items.filter(item => item.cover).length > 0)
 })
-test('release authors and reading links come from a separate catalog without local book assets', () => {
+test('release catalog keeps public books and screen entries separate from local assets', () => {
   const { items: local } = validateCatalogs(root)
   const release = validateReleaseCatalog(root)
-  assert.ok(release.every(book => !local.some(item => item.id === book.id || item.title === book.title)))
-  assert.ok(release.every(book => book.readingUrl?.startsWith('https://') && !book.cover))
-  assert.equal(dailySpotlight(release, '2026-11-27').length, release.length)
+  assert.ok(release.every(item => !local.some(localItem => localItem.id === item.id || localItem.title === item.title)))
+  assert.equal(release.length, 14)
+  assert.equal(release.filter(item => item.kind === 'book').length, 5)
+  assert.equal(release.filter(item => item.kind === 'movie').length, 5)
+  assert.equal(release.filter(item => item.kind === 'tv').length, 4)
+  assert.ok(release.filter(item => item.kind === 'book').every(item => item.readingUrl?.startsWith('https://')))
+  assert.ok(release.filter(item => item.kind !== 'book').every(item => item.sourceUrl?.startsWith('https://')))
+  assert.equal(dailySpotlight(release, '2026-11-27').length, 5)
 })
 test('release catalog rejects extra root fields and local catalog overlap', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-release-test-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   fs.mkdirSync(path.join(directory, 'data'))
+  fs.mkdirSync(path.join(directory, 'src/assets/public-covers'), { recursive: true })
   const item = { id: 'public-test', kind: 'book', status: 'unmarked', title: '公开书', tags: [], readingUrl: 'https://zh.wikisource.org/wiki/Test' }
-  const file = path.join(directory, 'data/public-books.json')
+  const file = path.join(directory, 'data/public-catalog.json')
   fs.writeFileSync(file, JSON.stringify({ items: [item] }))
+  assert.throws(() => validateReleaseCatalog(directory, []), /Missing public cover/)
+  const covers = path.join(directory, 'src/assets/public-covers')
+  fs.writeFileSync(path.join(covers, 'public-test.webp'), 'cover')
   assert.deepEqual(validateReleaseCatalog(directory, []), [item])
+  fs.writeFileSync(path.join(covers, 'draft.webp'), 'undeclared')
+  assert.throws(() => validateReleaseCatalog(directory, []), /Undeclared public cover/)
+  fs.unlinkSync(path.join(covers, 'draft.webp'))
+  const film = { ...item, id: 'public-film', kind: 'movie', title: '公开电影', creator: '导演', year: '2001', tags: ['剧情'], summary: '简介', readingUrl: undefined, sourceUrl: 'https://movie.douban.com/subject/123/' }
+  for (const changes of [{ cover: '/covers/book-0123456789abcd.webp' }, { score: 8 }, { sourceUrl: 'https://movie.douban.com/private.pdf' }]) {
+    fs.writeFileSync(file, JSON.stringify({ items: [item, { ...film, ...changes }] }))
+    assert.throws(() => validateReleaseCatalog(directory, []), /verified sources/)
+  }
+  const coverPath = 'assets/public-covers/public-test-Abc123xy.webp'
+  assert.equal(countReleaseCovers([coverPath], normalize([item, film])), 1)
+  assert.throws(() => countReleaseCovers([], normalize([item])), /Missing built release cover/)
+  assert.throws(() => countReleaseCovers([coverPath, 'assets/public-covers/public-film-Abc123xy.webp'], normalize([item, film])), /Unexpected or duplicate release cover/)
   fs.writeFileSync(file, JSON.stringify({ items: [item], private: true }))
   assert.throws(() => validateReleaseCatalog(directory, []), /Unexpected release catalog field/)
   fs.writeFileSync(file, JSON.stringify({ items: [item] }))
@@ -193,7 +215,10 @@ test('build safety validates site origin, dist whitelist and private output guar
   assert.equal(isAllowedDistFile('assets/index-Abc123.js'), true)
   assert.equal(isAllowedDistFile('assets/pdf/wasm/jbig2_nowasm_fallback.js'), true)
   assert.equal(isAllowedDistFile('assets/reader-serif-RkdLuyfy.woff2'), true)
-  assert.equal(isAllowedDistFile('covers/book-0123456789abcd.webp'), true)
+  assert.equal(isAllowedDistFile('assets/public-covers/public-analects-Abc123xy.webp'), true)
+  assert.equal(isAllowedDistFile('assets/public-analects-Abc123xy.webp'), false)
+  assert.equal(isAllowedDistFile('assets/public-covers/public-analects-Abc123xy.png'), false)
+  assert.equal(isAllowedDistFile('covers/book-0123456789abcd.webp'), false)
   assert.equal(isAllowedDistFile('assets/index.js.map'), false)
   assert.equal(isAllowedDistFile('private.epub'), false)
   assert.throws(() => assertNoPrivateOutput(['index.html', 'assets/book.epub']), /private file/)

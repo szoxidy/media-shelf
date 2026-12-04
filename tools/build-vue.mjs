@@ -6,6 +6,7 @@ import { build as viteBuild } from 'vite'
 import { siteConfig } from '../src/config/site.ts'
 import {
   assertNoPrivateOutput,
+  countReleaseCovers,
   resolveSiteOrigin,
   validateReleaseCatalog,
   validateDistDirectory,
@@ -15,7 +16,7 @@ import {
 const root = fileURLToPath(new URL('../', import.meta.url))
 const destination = path.join(root, 'dist')
 const { items } = validateCatalogs(root)
-const books = validateReleaseCatalog(root, items)
+const releaseItems = validateReleaseCatalog(root, items)
 const origin = resolveSiteOrigin(process.env.SITE_URL || siteConfig.defaultOrigin)
 if (fs.existsSync(destination)) {
   validateDistDirectory(destination)
@@ -29,7 +30,7 @@ if (fs.existsSync(destination)) {
     .sort((first, second) => second.name.localeCompare(first.name))
   for (const entry of history.slice(40)) {
     const expired = path.join(historyRoot, entry.name)
-    validateDistDirectory(expired)
+    validateDistDirectory(expired, true)
     fs.rmSync(expired, { recursive: true })
   }
 }
@@ -62,8 +63,8 @@ const entryAssets = [...fs.readFileSync(htmlPath, 'utf8').matchAll(/(?:src|href)
 })
 const summary = {
   verifiedAt: new Date().toISOString(), destination, domain: origin.hostname, canonical: origin.href,
-  publicEntries: books.length, unmarked: books.filter(item => item.status === 'unmarked').length,
-  covers: 0, files: files.length,
+  publicEntries: releaseItems.length, unmarked: releaseItems.filter(item => item.status === 'unmarked').length,
+  covers: countReleaseCovers(files, releaseItems), files: files.length,
   bytes: files.reduce((sum, name) => sum + fs.statSync(path.join(destination, name)).size, 0),
   privateFiles: 0, entryAssets,
   readerFonts: files.filter(name => name.endsWith('.woff2')).map(name => ({ file: name, bytes: fs.statSync(path.join(destination, name)).size })),
