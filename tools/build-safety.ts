@@ -2,18 +2,21 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { siteConfig } from '../src/config/site.ts'
 import { normalizeMedia } from '../src/domain/library.ts'
+import type { MediaItem } from '../src/domain/library.ts'
 
-const PUBLIC_COVER_PATTERN = /^covers\/book-[a-f0-9]{14}\.webp$/
+const LOCAL_COVER_PATTERN = /^covers\/book-[a-f0-9]{14}\.webp$/
+const PUBLIC_RELEASE_COVER_PATTERN = /^assets\/public-covers\/(public-[a-z0-9-]+)-[A-Za-z0-9_-]{8}\.webp$/
 const PRIVATE_OUTPUT_PATTERN = /\.(epub|pdf|mobi|azw3?|db|zip)$/i
 const ALLOWED_DIST_PATTERNS = [
-  /^assets\/.+\.(js|mjs|css|svg)$/,
+  /^assets\/.+\.(js|mjs|css)$/,
+  /^assets\/(?:icon|example-(?:caomu|interstellar|moon|reply|seaside|story))-[A-Za-z0-9_-]+\.svg$/,
   /^assets\/reader-(serif|sans|wenkai)-[A-Za-z0-9_-]+\.woff2$/,
   /^assets\/font-licenses\/(noto-serif|noto-sans|wenkai)-OFL\.txt$/,
   /^assets\/pdf\/cmaps\/[\w.+-]+\.bcmap$/,
   /^assets\/pdf\/standard_fonts\/[\w.+-]+\.(pfb|ttf)$/,
   /^assets\/pdf\/wasm\/[\w.+-]+\.(wasm|js)$/,
   /^assets\/pdf\/licenses\/[\w.+-]+\.txt$/,
-  PUBLIC_COVER_PATTERN,
+  PUBLIC_RELEASE_COVER_PATTERN,
   /^(index\.html|CNAME|robots\.txt|sitemap\.xml)$/,
 ]
 
@@ -34,15 +37,14 @@ export function isAllowedDistFile(relativePath: string) {
   return ALLOWED_DIST_PATTERNS.some(pattern => pattern.test(normalized))
 }
 
-export function validateDistDirectory(directory: string) {
+export function validateDistDirectory(directory: string, allowLegacyCovers = false) {
   if (!fs.existsSync(directory)) return
   for (const entry of fs.readdirSync(directory, { recursive: true })) {
     const relative = toPosixPath(String(entry))
     const file = path.join(directory, relative)
     if (!fs.statSync(file).isFile()) continue
-    if (!isAllowedDistFile(relative)) {
-      throw Error(`Unexpected build file; inspect before removing: ${relative}`)
-    }
+    const allowed = isAllowedDistFile(relative) || (allowLegacyCovers && LOCAL_COVER_PATTERN.test(relative))
+    if (!allowed) throw Error(`Unexpected build file; inspect before removing: ${relative}`)
   }
 }
 
@@ -60,7 +62,7 @@ export function validatePublicDirectory(directory: string, declared: Set<string>
     const file = path.join(directory, String(entry))
     if (!fs.statSync(file).isFile()) continue
     const relative = toPosixPath(String(entry))
-    if (!declared.has('/' + relative) || !PUBLIC_COVER_PATTERN.test(relative)) {
+    if (!declared.has('/' + relative) || !LOCAL_COVER_PATTERN.test(relative)) {
       throw Error(`Unexpected public asset; inspect before publishing: ${relative}`)
     }
   }
@@ -86,20 +88,40 @@ export function validateCatalogs(project: string) {
 }
 
 export function validateReleaseCatalog(project: string, localItems = validateCatalogs(project).items) {
-  const file = path.join(project, 'data/public-books.json')
+  const file = path.join(project, 'data/public-catalog.json')
   const data = JSON.parse(fs.readFileSync(file, 'utf8'))
   if (!data || Object.keys(data).some(key => key !== 'items')) throw Error('Unexpected release catalog field')
   const items = normalizeMedia(data)
   const localIds = new Set(localItems.map(item => item.id))
   const localTitles = new Set(localItems.map(item => item.title))
   if (items.some(item => localIds.has(item.id) || localTitles.has(item.title))) throw Error('Release and local catalogs overlap')
-  const sources = new Set(['zh.wikisource.org', 'standardebooks.org'])
   if (!items.length || items.some(item => {
-    const source = item.readingUrl && URL.parse(item.readingUrl)
-    return !item.id.startsWith('public-') || item.kind !== 'book' || item.status !== 'unmarked' ||
-      !source || !sources.has(source.hostname) || item.cover !== undefined || item.metadataSource !== undefined ||
+    const readingSource = item.readingUrl && URL.parse(item.readingUrl)
+    const validSource = item.kind === 'book'
+      ? !!readingSource && ['zh.wikisource.org', 'standardebooks.org'].includes(readingSource.hostname) && item.sourceUrl === undefined
+      : /^https:\/\/movie\.douban\.com\/subject\/\d+\/$/.test(item.sourceUrl ?? '') && item.readingUrl === undefined &&
+        !!item.creator?.trim() && /^\d{4}$/.test(item.year ?? '') && !!item.summary?.trim() && item.tags.length > 0
+    return !item.id.startsWith('public-') || item.status !== 'unmarked' || !validSource || item.cover !== undefined || item.metadataSource !== undefined ||
       item.review !== undefined || item.reviewUrl !== undefined || item.score !== undefined ||
       item.date !== undefined || item.spoiler !== undefined
-  })) throw Error('The release catalog must contain only independent public books with verified reading sources')
+  })) throw Error('The release catalog must contain only independent public entries with verified sources')
+  const coverDirectory = path.join(project, 'src/assets/public-covers')
+  const expected = new Set(items.filter(item => item.kind === 'book').map(item => `${item.id}.webp`))
+  if (!fs.existsSync(coverDirectory)) throw Error('Missing public cover directory')
+  for (const entry of fs.readdirSync(coverDirectory, { withFileTypes: true })) {
+    if (!entry.isFile() || !expected.delete(entry.name)) throw Error(`Undeclared public cover: ${entry.name}`)
+  }
+  if (expected.size) throw Error(`Missing public cover: ${[...expected].join(', ')}`)
   return items
+}
+
+export function countReleaseCovers(files: string[], items: MediaItem[]) {
+  const books = items.filter(item => item.kind === 'book')
+  const expected = new Set(books.map(item => item.id))
+  for (const file of files) {
+    const cover = PUBLIC_RELEASE_COVER_PATTERN.exec(toPosixPath(file))
+    if (cover && !expected.delete(cover[1])) throw Error(`Unexpected or duplicate release cover: ${file}`)
+  }
+  if (expected.size) throw Error(`Missing built release cover: ${[...expected].join(', ')}`)
+  return books.length
 }

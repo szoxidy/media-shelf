@@ -2,6 +2,10 @@
 
 一个纯静态的个人书影音收藏与浏览器本地 EPUB / PDF 阅读器，基于 Vue 3 + TypeScript + Vite 构建。公开展示书影音清单与随笔感想，私人电子书与阅读计时完全留在本地浏览器，无账号系统、无后台上传与第三方统计。
 
+在线体验：[shelf.szoxidy.com](https://shelf.szoxidy.com/)
+
+![书页与光影界面预览](.github/previews/01-shelf-overview.webp)
+
 ## 核心功能
 
 ### 公开书影音书架（`/#/`）
@@ -23,6 +27,22 @@
 ### 我的阅读（`/#/reading`）
 - 打开书籍自动记录本机前台阅读时长（支持手动暂停，页面失焦或闲置 5 分钟自动暂停），精确到秒并自动进位为分、小时与天。
 - 提供年度热力图、按日查看当天翻阅书目与最近阅读列表；电子书移出后历史阅读统计仍完整保留。
+
+## 界面预览
+
+**书架与手机详情**
+
+![书籍、电影、剧集与移动端作品详情](.github/previews/02-public-catalog.webp)
+
+**EPUB 与 PDF 阅读器**
+
+![EPUB 双页排版与 PDF 阅读器](.github/previews/03-local-reader.webp)
+
+**阅读记录**
+
+![年度阅读热力图与当天阅读记录](.github/previews/04-reading-journal.webp)
+
+截图来自本地生产预览；阅读器使用独立样书，热力图只记录这次试读。
 
 ## 快速开始
 
@@ -49,7 +69,7 @@ pnpm dev
 ## 项目结构
 
 ```text
-data/                   # 公开选书 (public-books.json)、本机开发书目 (media.json) 与独立示例 (examples.json)
+data/                   # 公开目录 (public-catalog.json)、本机开发书目 (media.json) 与独立示例 (examples.json)
 public/covers/          # 本机开发书目的封面
 src/
   config/               # 站点名称、默认域名与主题色配置
@@ -67,7 +87,8 @@ vercel.json             # Vercel 静态部署、缓存与安全响应头配置
 
 ## 公开收藏、数据结构与隐私边界
 
-- `pnpm build` 使用 `data/public-books.json`。选书提供独立导读、文字封面和外部原文入口。`pnpm dev` 使用 `data/media.json` 和 `public/covers/` 关联本机书目与电子书版本。`data/examples.json` 为独立示例。
+- 生产目录 [`data/public-catalog.json`](data/public-catalog.json) 包含 5 本书、5 部电影和 4 部剧集。书籍配有[公版书影和来源说明](data/public-cover-sources.md)，影视使用本站排版的文字封面，不分发片方海报。公开条目均未标记，没有代填的个人评分或感想。
+- `pnpm dev` 使用 `data/media.json` 和 `public/covers/` 关联本机书目与电子书版本；它们不进入生产构建。`data/examples.json` 是独立示例。
 - 导入的电子书文件、文件名、关联关系及阅读记录仅存于当前浏览器来源（IndexedDB / `localStorage`），不会进入源码、仓库或构建产物。清除网站数据、更换浏览器/设备或切换访问域名后不会自动同步，请务必保留本地原文件。
 
 ```json

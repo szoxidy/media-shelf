@@ -100,8 +100,19 @@ function escapeSidebar(event: KeyboardEvent) {
   if (event.key === 'Escape') sidebarOpen.value = false
 }
 
-onMounted(() => window.addEventListener('keydown', escapeSidebar))
-onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
+let drawerViewport: MediaQueryList | undefined
+function closeSidebarOnWideScreen(event: MediaQueryListEvent) {
+  if (!event.matches) sidebarOpen.value = false
+}
+onMounted(() => {
+  drawerViewport = window.matchMedia('(max-width: 960px)')
+  drawerViewport.addEventListener('change', closeSidebarOnWideScreen)
+  window.addEventListener('keydown', escapeSidebar)
+})
+onBeforeUnmount(() => {
+  drawerViewport?.removeEventListener('change', closeSidebarOnWideScreen)
+  window.removeEventListener('keydown', escapeSidebar)
+})
 </script>
 
 <template>
@@ -228,11 +239,12 @@ onBeforeUnmount(() => window.removeEventListener('keydown', escapeSidebar))
       <div class="about-copy">
         <BookOpen :size="30" />
         <h2>{{ siteConfig.name }}</h2>
-        <p>{{ siteConfig.owner }} 的书影音收藏与随手感想。</p>
-        <p>导入的电子书与本地记录仅留在当前设备。</p>
-        <a class="text-button" :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">
-          {{ siteConfig.owner }} 的博客<ArrowUpRight :size="15" />
-        </a>
+        <p>{{ siteConfig.owner }} 的个人书影音收藏与本地阅读站。项目代码采用 MIT 协议，全部源码可在 GitHub 查阅。</p>
+        <p>网站以纯静态方式运行。导入的电子书、阅读记录和你写下的感想仅保存在当前浏览器，不会上传到服务器。</p>
+        <div class="about-links">
+          <a class="button button--small" :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">{{ siteConfig.owner }} 的博客<ArrowUpRight :size="15" /></a>
+          <a class="button button--small" :href="siteConfig.repoUrl" target="_blank" rel="noopener noreferrer">GitHub 源码<ArrowUpRight :size="15" /></a>
+        </div>
       </div>
     </BaseDialog>
     <Transition name="toast"><div v-if="toast" class="toast" role="status"><Check :size="17" />{{ toast }}</div></Transition>
