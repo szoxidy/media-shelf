@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useTheme } from '../composables/useTheme.ts'
 import { useShelfQuery } from '../composables/useShelfQuery.ts'
@@ -39,6 +39,8 @@ const searchText = computed({ get: () => filters.value.query, set: query => { vo
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
 const sidebarOpen = ref(false)
+const sidebarToggle = ref<HTMLButtonElement>()
+const sidebarClose = ref<HTMLButtonElement>()
 const toolsPanel = ref<HTMLElement>()
 
 const selected = computed(() => items.value.find(item => item.id === selectedId.value) || null)
@@ -100,6 +102,15 @@ function escapeSidebar(event: KeyboardEvent) {
   if (event.key === 'Escape') sidebarOpen.value = false
 }
 
+watch(sidebarOpen, async open => {
+  await nextTick()
+  if (open) {
+    sidebarClose.value?.focus({ preventScroll: true })
+  } else {
+    sidebarToggle.value?.focus({ preventScroll: true })
+  }
+})
+
 let drawerViewport: MediaQueryList | undefined
 function closeSidebarOnWideScreen(event: MediaQueryListEvent) {
   if (!event.matches) sidebarOpen.value = false
@@ -123,7 +134,7 @@ onBeforeUnmount(() => {
     <aside id="shelf-sidebar" class="sidebar" :inert="!sidebarOpen" :aria-hidden="!sidebarOpen" aria-label="书架导航">
       <div class="sidebar-heading">
         <RouterLink class="brand" to="/" aria-label="书页与光影首页"><BookOpen :size="23" /><span>{{ siteConfig.name }}</span></RouterLink>
-        <button class="icon-button" aria-label="收起导航" @click="sidebarOpen = false"><PanelLeftClose :size="19" /></button>
+        <button ref="sidebarClose" class="icon-button" aria-label="收起导航" @click="sidebarOpen = false"><PanelLeftClose :size="19" /></button>
       </div>
       <nav class="side-navigation" aria-label="书影音分类">
         <button v-for="entry in nav" :key="entry.value" :class="{ active: filters.kind === entry.value }" :aria-pressed="filters.kind === entry.value" @click="selectKind(entry.value)">
@@ -142,10 +153,10 @@ onBeforeUnmount(() => {
       </div>
     </aside>
 
-    <main class="main-content">
+    <main class="main-content" :inert="sidebarOpen">
       <header class="page-topbar">
         <div class="topbar-identity">
-          <button class="icon-button sidebar-toggle" :aria-label="sidebarOpen ? '收起导航' : '展开导航'" :aria-expanded="sidebarOpen" aria-controls="shelf-sidebar" @click="sidebarOpen = !sidebarOpen">
+          <button ref="sidebarToggle" class="icon-button sidebar-toggle" :aria-label="sidebarOpen ? '收起导航' : '展开导航'" :aria-expanded="sidebarOpen" aria-controls="shelf-sidebar" @click="sidebarOpen = !sidebarOpen">
             <PanelLeftClose v-if="sidebarOpen" :size="21" /><PanelLeft v-else :size="21" />
           </button>
           <RouterLink to="/" class="wordmark">{{ siteConfig.name }}<span class="wordmark-dot"></span></RouterLink>
