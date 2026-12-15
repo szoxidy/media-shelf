@@ -1,85 +1,6 @@
 {
   "items": [
     {
-      "id": "public-to-live",
-      "kind": "book",
-      "status": "unmarked",
-      "title": "活着",
-      "creator": "余华",
-      "year": "1993",
-      "tags": ["小说", "文学"],
-      "summary": "徐福贵历经战乱、饥荒与亲人相继离去，在极简克制的叙述里写尽普通人承受苦难、仍继续活下去的韧性。",
-      "sourceUrl": "https://book.douban.com/subject/4913064/"
-    },
-    {
-      "id": "public-telling-lies",
-      "kind": "book",
-      "status": "unmarked",
-      "title": "说谎",
-      "subtitle": "如何揭穿骗局 · 拆穿婚姻、职场和生活中的谎言",
-      "creator": "保罗·艾克曼",
-      "year": "2008",
-      "tags": ["心理学", "关系与沟通", "认知与决策"],
-      "summary": "从微表情、语调与情绪线索切入，讨论人为什么会说谎、谎言何时容易露出破绽，以及观察者自己常犯的误判。",
-      "sourceUrl": "https://book.douban.com/subject/3321968/"
-    },
-    {
-      "id": "public-thinking-fast-and-slow",
-      "kind": "book",
-      "status": "unmarked",
-      "title": "思考，快与慢",
-      "subtitle": "Thinking, Fast and Slow",
-      "creator": "丹尼尔·卡尼曼",
-      "year": "2012",
-      "tags": ["心理学", "认知与决策"],
-      "summary": "以直觉主导的系统 1 与审慎耗力的系统 2 为主线，拆解锚定效应、可得性偏见与前景理论如何左右日常判断。"
-    },
-    {
-      "id": "public-nonviolent-communication",
-      "kind": "book",
-      "status": "unmarked",
-      "title": "非暴力沟通",
-      "subtitle": "Nonviolent Communication",
-      "creator": "马歇尔·卢森堡",
-      "year": "2009",
-      "tags": ["心理学", "关系与沟通"],
-      "summary": "把容易激化冲突的评判拆回到观察、感受、需要与请求四个步骤，让表达和倾听重新回到真实诉求上。"
-    },
-    {
-      "id": "public-courage-to-be-disliked",
-      "kind": "book",
-      "status": "unmarked",
-      "title": "被讨厌的勇气",
-      "creator": "岸见一郎、古贺史健",
-      "year": "2015",
-      "tags": ["心理学", "关系与沟通", "自我成长"],
-      "summary": "以青年与哲人的对话展开阿德勒心理学，讨论课题分离、目的论与如何摆脱他人评价的束缚。"
-    },
-    {
-      "id": "public-avengers-series",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "《复仇者联盟》系列",
-      "subtitle": "无限传奇 1–4 部",
-      "creator": "乔斯·韦登、罗素兄弟",
-      "year": "2012–2019",
-      "tags": ["科幻", "动作", "系列"],
-      "summary": "从纽约集结到终局之战，串联起漫威无限传奇十余年的英雄群像与告别篇章。",
-      "sourceUrl": "https://movie.douban.com/subject/26100958/"
-    },
-    {
-      "id": "public-avatar-series",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "《阿凡达》系列",
-      "subtitle": "1–2 部",
-      "creator": "詹姆斯·卡梅隆",
-      "year": "2009–2022",
-      "tags": ["科幻", "冒险", "系列"],
-      "summary": "从潘多拉雨林到海洋部族，用极具沉浸感的奇观世界讲述家园、生态与归属之战。",
-      "sourceUrl": "https://movie.douban.com/subject/1652587/"
-    },
-    {
       "id": "public-spider-man-4",
       "kind": "movie",
       "status": "unmarked",
@@ -87,21 +8,13 @@
       "subtitle": "Spider-Man: Brand New Day",
       "creator": "德斯汀·丹尼尔·克雷顿",
       "year": "2026",
-      "tags": ["动作", "科幻", "冒险"],
+      "tags": [
+        "动作",
+        "科幻",
+        "冒险"
+      ],
       "summary": "在全世界遗忘彼得·帕克之后，独自前行的蜘蛛侠在纽约街头迎来全新的起点与考验。",
       "sourceUrl": "https://movie.douban.com/subject/36246195/"
-    },
-    {
-      "id": "public-bourne-series",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "《谍影重重》系列",
-      "subtitle": "经典三部曲 1–3 部",
-      "creator": "道格·里曼、保罗·格林格拉斯",
-      "year": "2002–2007",
-      "tags": ["动作", "悬疑", "系列"],
-      "summary": "失忆特工杰森·伯恩在高压追捕中层层拼出身份真相，写实凌厉的近身格斗与节奏至今难有替代。",
-      "sourceUrl": "https://movie.douban.com/subject/1578507/"
     },
     {
       "id": "public-john-wick-series",
@@ -111,9 +24,204 @@
       "subtitle": "1–4 部",
       "creator": "查德·斯塔赫斯基",
       "year": "2014–2023",
-      "tags": ["动作", "犯罪", "系列"],
+      "tags": [
+        "动作",
+        "犯罪",
+        "系列"
+      ],
       "summary": "围绕大陆酒店与杀手地下规则展开的霓虹暴力美学系列，干净利落的枪斗调度一脉相承。",
       "sourceUrl": "https://movie.douban.com/subject/26909790/"
+    },
+    {
+      "id": "public-oppenheimer",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "奥本海默",
+      "subtitle": "Oppenheimer",
+      "creator": "克里斯托弗·诺兰",
+      "year": "2023",
+      "tags": [
+        "剧情",
+        "传记",
+        "历史"
+      ],
+      "summary": "黑白与彩色双线交织曼哈顿计划与战后听证会，凝视科学家释放毁灭性力量后的荣誉与道德震荡。",
+      "sourceUrl": "https://movie.douban.com/subject/35593344/"
+    },
+    {
+      "id": "public-loki",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "洛基",
+      "subtitle": "Loki · 全 2 季",
+      "creator": "迈克尔·沃尔德伦",
+      "year": "2021–2023",
+      "tags": [
+        "科幻",
+        "奇幻",
+        "冒险"
+      ],
+      "summary": "被时间变异管理局带走的诡计之神在多元时间线里直面自由意志，最终完成从反派到守护者的弧光。",
+      "sourceUrl": "https://movie.douban.com/subject/30331432/"
+    },
+    {
+      "id": "public-avatar-series",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "《阿凡达》系列",
+      "subtitle": "1–2 部",
+      "creator": "詹姆斯·卡梅隆",
+      "year": "2009–2022",
+      "tags": [
+        "科幻",
+        "冒险",
+        "系列"
+      ],
+      "summary": "从潘多拉雨林到海洋部族，用极具沉浸感的奇观世界讲述家园、生态与归属之战。",
+      "sourceUrl": "https://movie.douban.com/subject/1652587/"
+    },
+    {
+      "id": "public-peaky-blinders",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "浴血黑帮",
+      "subtitle": "Peaky Blinders · 全 6 季",
+      "creator": "斯蒂文·奈特",
+      "year": "2013–2022",
+      "tags": [
+        "剧情",
+        "犯罪",
+        "历史"
+      ],
+      "summary": "一战后的伯明翰烟雾缭绕，汤米·谢尔比凭借冷峻野心带领家族帮派一路撬动英伦政商版图。",
+      "sourceUrl": "https://movie.douban.com/subject/11577091/"
+    },
+    {
+      "id": "public-better-call-saul",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "风骚律师",
+      "subtitle": "Better Call Saul · 全 6 季",
+      "creator": "文斯·吉里根、彼得·古尔德",
+      "year": "2015–2022",
+      "tags": [
+        "剧情",
+        "犯罪"
+      ],
+      "summary": "缓慢而精准地刻画吉米·麦吉尔如何在亲情裂痕、自尊与一次次捷径中蜕变为索尔·古德曼。",
+      "sourceUrl": "https://www.tvmaze.com/shows/618/better-call-saul"
+    },
+    {
+      "id": "public-shameless",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "无耻之徒",
+      "subtitle": "Shameless · 美版全 11 季",
+      "creator": "约翰·威尔斯、保罗·艾伯特",
+      "year": "2011–2021",
+      "tags": [
+        "剧情",
+        "喜剧",
+        "家庭"
+      ],
+      "summary": "芝加哥南区加拉格一家在荒诞、窘迫与混乱中跌跌撞撞地互相拉扯，把底层生活的辛酸拍得生猛真实。",
+      "sourceUrl": "https://www.tvmaze.com/shows/150/shameless"
+    },
+    {
+      "id": "public-tenet",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "信条",
+      "subtitle": "Tenet",
+      "creator": "克里斯托弗·诺兰",
+      "year": "2020",
+      "tags": [
+        "科幻",
+        "动作",
+        "悬疑"
+      ],
+      "summary": "围绕时间逆行与钳形攻势构建的高概念谍战拼图，顺向与逆向时空在精密交错中阻止未来灾难。",
+      "sourceUrl": "https://movie.douban.com/subject/30444960/"
+    },
+    {
+      "id": "public-the-eight-hundred",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "八佰",
+      "subtitle": "The Eight Hundred",
+      "creator": "管虎",
+      "year": "2020",
+      "tags": [
+        "剧情",
+        "历史",
+        "战争"
+      ],
+      "summary": "1937 年苏州河北岸四行仓库，孤军四昼夜死守与对岸租界灯火形成强烈对照，照见乱世中的普通人。",
+      "sourceUrl": "https://www.imdb.com/title/tt7294150/"
+    },
+    {
+      "id": "public-avengers-series",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "《复仇者联盟》系列",
+      "subtitle": "无限传奇 1–4 部",
+      "creator": "乔斯·韦登、罗素兄弟",
+      "year": "2012–2019",
+      "tags": [
+        "科幻",
+        "动作",
+        "系列"
+      ],
+      "summary": "从纽约集结到终局之战，串联起漫威无限传奇十余年的英雄群像与告别篇章。",
+      "sourceUrl": "https://movie.douban.com/subject/26100958/"
+    },
+    {
+      "id": "public-chernobyl",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "切尔诺贝利",
+      "subtitle": "Chernobyl · 迷你剧",
+      "creator": "克雷格·麦辛、乔韩·瑞克",
+      "year": "2019",
+      "tags": [
+        "剧情",
+        "历史",
+        "灾难"
+      ],
+      "summary": "核事故发生后，科学、谎言与普通人的处境交织在一起，每一句隐瞒都最终以沉重代价偿还。",
+      "sourceUrl": "https://movie.douban.com/subject/27036770/"
+    },
+    {
+      "id": "public-gotham",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "哥谭",
+      "subtitle": "Gotham · 全 5 季",
+      "creator": "布鲁诺·海勒",
+      "year": "2014–2019",
+      "tags": [
+        "剧情",
+        "犯罪",
+        "科幻"
+      ],
+      "summary": "在蝙蝠侠诞生之前，年轻警探戈登在腐败与疯狂蔓延的哥谭市中见证众反派与少年布鲁斯崛起。",
+      "sourceUrl": "https://movie.douban.com/subject/25733164/"
+    },
+    {
+      "id": "public-house-of-cards",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "纸牌屋",
+      "subtitle": "House of Cards · 全 6 季",
+      "creator": "鲍尔·威利蒙、大卫·芬奇 等",
+      "year": "2013–2018",
+      "tags": [
+        "剧情",
+        "悬疑",
+        "权谋"
+      ],
+      "summary": "华盛顿国会山暗流涌动，冷酷算计的党鞭借打破第四面墙的独白步步逼近权力顶峰。",
+      "sourceUrl": "https://www.tvmaze.com/shows/175/house-of-cards"
     },
     {
       "id": "public-green-book",
@@ -123,33 +231,61 @@
       "subtitle": "Green Book",
       "creator": "彼得·法雷里",
       "year": "2018",
-      "tags": ["剧情", "喜剧", "传记"],
+      "tags": [
+        "剧情",
+        "喜剧",
+        "传记"
+      ],
       "summary": "性格迥异的意裔司机与黑人钢琴家结伴南下巡演，在偏见与孤独的路途中建立起真诚友谊。",
       "sourceUrl": "https://movie.douban.com/subject/27060077/"
     },
     {
-      "id": "public-forrest-gump",
-      "kind": "movie",
+      "id": "public-sherlock",
+      "kind": "tv",
       "status": "unmarked",
-      "title": "阿甘正传",
-      "subtitle": "Forrest Gump",
-      "creator": "罗伯特·泽米吉斯",
-      "year": "1994",
-      "tags": ["剧情", "爱情"],
-      "summary": "纯粹执着的阿甘一路奔跑穿过美国数十年时代浪潮，用最朴素的善意回应世界的变幻。",
-      "sourceUrl": "https://movie.douban.com/subject/1292720/"
+      "title": "神探夏洛克",
+      "subtitle": "Sherlock · 全 4 季",
+      "creator": "史蒂文·莫法特、马克·加蒂斯",
+      "year": "2010–2017",
+      "tags": [
+        "悬疑",
+        "犯罪",
+        "剧情"
+      ],
+      "summary": "将贝克街 221B 搬进当代伦敦，快节奏推理剪辑与夏洛克、华生的默契交锋让经典焕发新意。",
+      "sourceUrl": "https://www.tvmaze.com/shows/335/sherlock"
     },
     {
-      "id": "public-3-idiots",
+      "id": "public-darkest-hour",
       "kind": "movie",
       "status": "unmarked",
-      "title": "三傻大闹宝莱坞",
-      "subtitle": "3 Idiots",
-      "creator": "拉吉库马尔·希拉尼",
-      "year": "2009",
-      "tags": ["剧情", "喜剧", "成长"],
-      "summary": "三位工学院挚友在僵化的绩点竞争里质疑死记硬背，笑着戳破功利教育与人生焦虑。",
-      "sourceUrl": "https://movie.douban.com/subject/3793023/"
+      "title": "至暗时刻",
+      "subtitle": "Darkest Hour",
+      "creator": "乔·赖特",
+      "year": "2017",
+      "tags": [
+        "剧情",
+        "历史",
+        "传记"
+      ],
+      "summary": "1940 年敦刻尔克危机前夕，临危受命的丘吉尔在主和压力与亡国阴影中做出决不投降的抉择。",
+      "sourceUrl": "https://www.imdb.com/title/tt4555426/"
+    },
+    {
+      "id": "public-la-la-land",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "爱乐之城",
+      "subtitle": "La La Land",
+      "creator": "达米恩·查泽雷",
+      "year": "2016",
+      "tags": [
+        "剧情",
+        "爱情",
+        "歌舞"
+      ],
+      "summary": "爵士乐手与追梦女演员在洛杉矶的四季光影里相爱又各自奔赴理想，留下一段遗憾而温柔的回望。",
+      "sourceUrl": "https://movie.douban.com/subject/25934014/"
     },
     {
       "id": "public-zootopia",
@@ -159,7 +295,11 @@
       "subtitle": "Zootopia",
       "creator": "拜伦·霍华德、瑞奇·摩尔",
       "year": "2016",
-      "tags": ["动画", "喜剧", "悬疑"],
+      "tags": [
+        "动画",
+        "喜剧",
+        "悬疑"
+      ],
       "summary": "兔警官朱迪与狐狸尼克联手追查失踪案，在妙趣横生的动物都市背后直面刻板印象与偏见。",
       "sourceUrl": "https://movie.douban.com/subject/25662329/"
     },
@@ -171,249 +311,27 @@
       "subtitle": "Hacksaw Ridge",
       "creator": "梅尔·吉布森",
       "year": "2016",
-      "tags": ["剧情", "战争", "传记"],
+      "tags": [
+        "剧情",
+        "战争",
+        "传记"
+      ],
       "summary": "拒绝持枪的军医戴斯蒙德·道斯独自留在冲绳钢锯岭火线上，徒手救下七十五名战友。",
       "sourceUrl": "https://movie.douban.com/subject/26325320/"
     },
     {
-      "id": "public-inception",
-      "kind": "movie",
+      "id": "public-courage-to-be-disliked",
+      "kind": "book",
       "status": "unmarked",
-      "title": "盗梦空间",
-      "subtitle": "Inception",
-      "creator": "克里斯托弗·诺兰",
-      "year": "2010",
-      "tags": ["科幻", "悬疑", "动作"],
-      "summary": "盗梦小队潜入多层共享梦境植入念头，层层时间膨胀与执念让现实与梦境的边界愈发难辨。",
-      "sourceUrl": "https://www.imdb.com/title/tt1375666/"
-    },
-    {
-      "id": "public-darkest-hour",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "至暗时刻",
-      "subtitle": "Darkest Hour",
-      "creator": "乔·赖特",
-      "year": "2017",
-      "tags": ["剧情", "历史", "传记"],
-      "summary": "1940 年敦刻尔克危机前夕，临危受命的丘吉尔在主和压力与亡国阴影中做出决不投降的抉择。",
-      "sourceUrl": "https://www.imdb.com/title/tt4555426/"
-    },
-    {
-      "id": "public-oppenheimer",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "奥本海默",
-      "subtitle": "Oppenheimer",
-      "creator": "克里斯托弗·诺兰",
-      "year": "2023",
-      "tags": ["剧情", "传记", "历史"],
-      "summary": "黑白与彩色双线交织曼哈顿计划与战后听证会，凝视科学家释放毁灭性力量后的荣誉与道德震荡。",
-      "sourceUrl": "https://movie.douban.com/subject/35593344/"
-    },
-    {
-      "id": "public-la-la-land",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "爱乐之城",
-      "subtitle": "La La Land",
-      "creator": "达米恩·查泽雷",
-      "year": "2016",
-      "tags": ["剧情", "爱情", "歌舞"],
-      "summary": "爵士乐手与追梦女演员在洛杉矶的四季光影里相爱又各自奔赴理想，留下一段遗憾而温柔的回望。",
-      "sourceUrl": "https://movie.douban.com/subject/25934014/"
-    },
-    {
-      "id": "public-pursuit-of-happyness",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "当幸福来敲门",
-      "subtitle": "The Pursuit of Happyness",
-      "creator": "加布里埃莱·穆奇诺",
-      "year": "2006",
-      "tags": ["剧情", "家庭", "传记"],
-      "summary": "陷入破产与流离的父亲带着年幼的儿子在逆境中咬牙坚持，一步步拼出安身立命的转机。",
-      "sourceUrl": "https://movie.douban.com/subject/1849031/"
-    },
-    {
-      "id": "public-detachment",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "超脱",
-      "subtitle": "Detachment",
-      "creator": "托尼·凯耶",
-      "year": "2011",
-      "tags": ["剧情"],
-      "summary": "刻意与世界保持情感距离的代课老师走进失序校园，在麻木与创伤的缝隙里短暂照亮他人。",
-      "sourceUrl": "https://movie.douban.com/subject/5322596/"
-    },
-    {
-      "id": "public-tenet",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "信条",
-      "subtitle": "Tenet",
-      "creator": "克里斯托弗·诺兰",
-      "year": "2020",
-      "tags": ["科幻", "动作", "悬疑"],
-      "summary": "围绕时间逆行与钳形攻势构建的高概念谍战拼图，顺向与逆向时空在精密交错中阻止未来灾难。",
-      "sourceUrl": "https://movie.douban.com/subject/30444960/"
-    },
-    {
-      "id": "public-se7en",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "七宗罪",
-      "subtitle": "Se7en",
-      "creator": "大卫·芬奇",
-      "year": "1995",
-      "tags": ["悬疑", "犯罪", "惊悚"],
-      "summary": "阴雨连绵的城市里，老练警探与冲动搭档追查按七宗罪行凶的连环杀手，直至步入最冷酷的终局。",
-      "sourceUrl": "https://www.imdb.com/title/tt0114369/"
-    },
-    {
-      "id": "public-legend-of-1900",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "海上钢琴师",
-      "subtitle": "The Legend of 1900",
-      "creator": "朱塞佩·托纳多雷",
-      "year": "1998",
-      "tags": ["剧情", "音乐"],
-      "summary": "生于远洋邮轮的天才钢琴师在八十八个有限琴键里弹出无限世界，却始终没有踏上无边无际的陆地。",
-      "sourceUrl": "https://www.imdb.com/title/tt0120731/"
-    },
-    {
-      "id": "public-the-eight-hundred",
-      "kind": "movie",
-      "status": "unmarked",
-      "title": "八佰",
-      "subtitle": "The Eight Hundred",
-      "creator": "管虎",
-      "year": "2020",
-      "tags": ["剧情", "历史", "战争"],
-      "summary": "1937 年苏州河北岸四行仓库，孤军四昼夜死守与对岸租界灯火形成强烈对照，照见乱世中的普通人。",
-      "sourceUrl": "https://www.imdb.com/title/tt7294150/"
-    },
-    {
-      "id": "public-better-call-saul",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "风骚律师",
-      "subtitle": "Better Call Saul · 全 6 季",
-      "creator": "文斯·吉里根、彼得·古尔德",
-      "year": "2015–2022",
-      "tags": ["剧情", "犯罪"],
-      "summary": "缓慢而精准地刻画吉米·麦吉尔如何在亲情裂痕、自尊与一次次捷径中蜕变为索尔·古德曼。",
-      "sourceUrl": "https://www.tvmaze.com/shows/618/better-call-saul"
-    },
-    {
-      "id": "public-house-of-cards",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "纸牌屋",
-      "subtitle": "House of Cards · 全 6 季",
-      "creator": "鲍尔·威利蒙、大卫·芬奇 等",
-      "year": "2013–2018",
-      "tags": ["剧情", "悬疑", "权谋"],
-      "summary": "华盛顿国会山暗流涌动，冷酷算计的党鞭借打破第四面墙的独白步步逼近权力顶峰。",
-      "sourceUrl": "https://www.tvmaze.com/shows/175/house-of-cards"
-    },
-    {
-      "id": "public-gotham",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "哥谭",
-      "subtitle": "Gotham · 全 5 季",
-      "creator": "布鲁诺·海勒",
-      "year": "2014–2019",
-      "tags": ["剧情", "犯罪", "科幻"],
-      "summary": "在蝙蝠侠诞生之前，年轻警探戈登在腐败与疯狂蔓延的哥谭市中见证众反派与少年布鲁斯崛起。",
-      "sourceUrl": "https://movie.douban.com/subject/25733164/"
-    },
-    {
-      "id": "public-peaky-blinders",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "浴血黑帮",
-      "subtitle": "Peaky Blinders · 全 6 季",
-      "creator": "斯蒂文·奈特",
-      "year": "2013–2022",
-      "tags": ["剧情", "犯罪", "历史"],
-      "summary": "一战后的伯明翰烟雾缭绕，汤米·谢尔比凭借冷峻野心带领家族帮派一路撬动英伦政商版图。",
-      "sourceUrl": "https://movie.douban.com/subject/11577091/"
-    },
-    {
-      "id": "public-breaking-bad",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "绝命毒师",
-      "subtitle": "Breaking Bad · 全 5 季",
-      "creator": "文斯·吉里根",
-      "year": "2008–2013",
-      "tags": ["剧情", "犯罪", "黑色幽默"],
-      "summary": "一名化学教师在绝境下走上制毒之路，能力、自负与失控的欲望将他彻底改写为海森堡。",
-      "sourceUrl": "https://movie.douban.com/subject/2373195/"
-    },
-    {
-      "id": "public-loki",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "洛基",
-      "subtitle": "Loki · 全 2 季",
-      "creator": "迈克尔·沃尔德伦",
-      "year": "2021–2023",
-      "tags": ["科幻", "奇幻", "冒险"],
-      "summary": "被时间变异管理局带走的诡计之神在多元时间线里直面自由意志，最终完成从反派到守护者的弧光。",
-      "sourceUrl": "https://movie.douban.com/subject/30331432/"
-    },
-    {
-      "id": "public-shameless",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "无耻之徒",
-      "subtitle": "Shameless · 美版全 11 季",
-      "creator": "约翰·威尔斯、保罗·艾伯特",
-      "year": "2011–2021",
-      "tags": ["剧情", "喜剧", "家庭"],
-      "summary": "芝加哥南区加拉格一家在荒诞、窘迫与混乱中跌跌撞撞地互相拉扯，把底层生活的辛酸拍得生猛真实。",
-      "sourceUrl": "https://www.tvmaze.com/shows/150/shameless"
-    },
-    {
-      "id": "public-chernobyl",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "切尔诺贝利",
-      "subtitle": "Chernobyl · 迷你剧",
-      "creator": "克雷格·麦辛、乔韩·瑞克",
-      "year": "2019",
-      "tags": ["剧情", "历史", "灾难"],
-      "summary": "核事故发生后，科学、谎言与普通人的处境交织在一起，每一句隐瞒都最终以沉重代价偿还。",
-      "sourceUrl": "https://movie.douban.com/subject/27036770/"
-    },
-    {
-      "id": "public-sherlock",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "神探夏洛克",
-      "subtitle": "Sherlock · 全 4 季",
-      "creator": "史蒂文·莫法特、马克·加蒂斯",
-      "year": "2010–2017",
-      "tags": ["悬疑", "犯罪", "剧情"],
-      "summary": "将贝克街 221B 搬进当代伦敦，快节奏推理剪辑与夏洛克、华生的默契交锋让经典焕发新意。",
-      "sourceUrl": "https://www.tvmaze.com/shows/335/sherlock"
-    },
-    {
-      "id": "public-lie-to-me",
-      "kind": "tv",
-      "status": "unmarked",
-      "title": "别对我说谎",
-      "subtitle": "Lie to Me · 全 3 季",
-      "creator": "塞缪尔·鲍姆",
-      "year": "2009–2011",
-      "tags": ["悬疑", "犯罪", "心理学"],
-      "summary": "以保罗·艾克曼的微表情研究为灵感，莱特曼团队通过转瞬即逝的表情与肢体细节拆穿重重谎言。",
-      "sourceUrl": "https://www.tvmaze.com/shows/594/lie-to-me"
+      "title": "被讨厌的勇气",
+      "creator": "岸见一郎、古贺史健",
+      "year": "2015",
+      "tags": [
+        "心理学",
+        "关系与沟通",
+        "自我成长"
+      ],
+      "summary": "以青年与哲人的对话展开阿德勒心理学，讨论课题分离、目的论与如何摆脱他人评价的束缚。"
     },
     {
       "id": "public-the-office",
@@ -423,9 +341,227 @@
       "subtitle": "The Office · 美版全 9 季",
       "creator": "格雷格·丹尼尔斯",
       "year": "2005–2013",
-      "tags": ["喜剧", "职场", "日常"],
+      "tags": [
+        "喜剧",
+        "职场",
+        "日常"
+      ],
       "summary": "伪纪录片镜头对准一家普通造纸公司分部，在尴尬冷幽默与无聊日常里慢慢沉淀出暖意与羁绊。",
       "sourceUrl": "https://www.tvmaze.com/shows/526/the-office"
+    },
+    {
+      "id": "public-breaking-bad",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "绝命毒师",
+      "subtitle": "Breaking Bad · 全 5 季",
+      "creator": "文斯·吉里根",
+      "year": "2008–2013",
+      "tags": [
+        "剧情",
+        "犯罪",
+        "黑色幽默"
+      ],
+      "summary": "一名化学教师在绝境下走上制毒之路，能力、自负与失控的欲望将他彻底改写为海森堡。",
+      "sourceUrl": "https://movie.douban.com/subject/2373195/"
+    },
+    {
+      "id": "public-thinking-fast-and-slow",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "思考，快与慢",
+      "subtitle": "Thinking, Fast and Slow",
+      "creator": "丹尼尔·卡尼曼",
+      "year": "2012",
+      "tags": [
+        "心理学",
+        "认知与决策"
+      ],
+      "summary": "以直觉主导的系统 1 与审慎耗力的系统 2 为主线，拆解锚定效应、可得性偏见与前景理论如何左右日常判断。"
+    },
+    {
+      "id": "public-lie-to-me",
+      "kind": "tv",
+      "status": "unmarked",
+      "title": "别对我说谎",
+      "subtitle": "Lie to Me · 全 3 季",
+      "creator": "塞缪尔·鲍姆",
+      "year": "2009–2011",
+      "tags": [
+        "悬疑",
+        "犯罪",
+        "心理学"
+      ],
+      "summary": "以保罗·艾克曼的微表情研究为灵感，莱特曼团队通过转瞬即逝的表情与肢体细节拆穿重重谎言。",
+      "sourceUrl": "https://www.tvmaze.com/shows/594/lie-to-me"
+    },
+    {
+      "id": "public-detachment",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "超脱",
+      "subtitle": "Detachment",
+      "creator": "托尼·凯耶",
+      "year": "2011",
+      "tags": [
+        "剧情"
+      ],
+      "summary": "刻意与世界保持情感距离的代课老师走进失序校园，在麻木与创伤的缝隙里短暂照亮他人。",
+      "sourceUrl": "https://movie.douban.com/subject/5322596/"
+    },
+    {
+      "id": "public-inception",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "盗梦空间",
+      "subtitle": "Inception",
+      "creator": "克里斯托弗·诺兰",
+      "year": "2010",
+      "tags": [
+        "科幻",
+        "悬疑",
+        "动作"
+      ],
+      "summary": "盗梦小队潜入多层共享梦境植入念头，层层时间膨胀与执念让现实与梦境的边界愈发难辨。",
+      "sourceUrl": "https://www.imdb.com/title/tt1375666/"
+    },
+    {
+      "id": "public-3-idiots",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "三傻大闹宝莱坞",
+      "subtitle": "3 Idiots",
+      "creator": "拉吉库马尔·希拉尼",
+      "year": "2009",
+      "tags": [
+        "剧情",
+        "喜剧",
+        "成长"
+      ],
+      "summary": "三位工学院挚友在僵化的绩点竞争里质疑死记硬背，笑着戳破功利教育与人生焦虑。",
+      "sourceUrl": "https://movie.douban.com/subject/3793023/"
+    },
+    {
+      "id": "public-nonviolent-communication",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "非暴力沟通",
+      "subtitle": "Nonviolent Communication",
+      "creator": "马歇尔·卢森堡",
+      "year": "2009",
+      "tags": [
+        "心理学",
+        "关系与沟通"
+      ],
+      "summary": "把容易激化冲突的评判拆回到观察、感受、需要与请求四个步骤，让表达和倾听重新回到真实诉求上。"
+    },
+    {
+      "id": "public-telling-lies",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "说谎",
+      "subtitle": "如何揭穿骗局 · 拆穿婚姻、职场和生活中的谎言",
+      "creator": "保罗·艾克曼",
+      "year": "2008",
+      "tags": [
+        "心理学",
+        "关系与沟通",
+        "认知与决策"
+      ],
+      "summary": "从微表情、语调与情绪线索切入，讨论人为什么会说谎、谎言何时容易露出破绽，以及观察者自己常犯的误判。",
+      "sourceUrl": "https://book.douban.com/subject/3321968/"
+    },
+    {
+      "id": "public-bourne-series",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "《谍影重重》系列",
+      "subtitle": "经典三部曲 1–3 部",
+      "creator": "道格·里曼、保罗·格林格拉斯",
+      "year": "2002–2007",
+      "tags": [
+        "动作",
+        "悬疑",
+        "系列"
+      ],
+      "summary": "失忆特工杰森·伯恩在高压追捕中层层拼出身份真相，写实凌厉的近身格斗与节奏至今难有替代。",
+      "sourceUrl": "https://movie.douban.com/subject/1578507/"
+    },
+    {
+      "id": "public-pursuit-of-happyness",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "当幸福来敲门",
+      "subtitle": "The Pursuit of Happyness",
+      "creator": "加布里埃莱·穆奇诺",
+      "year": "2006",
+      "tags": [
+        "剧情",
+        "家庭",
+        "传记"
+      ],
+      "summary": "陷入破产与流离的父亲带着年幼的儿子在逆境中咬牙坚持，一步步拼出安身立命的转机。",
+      "sourceUrl": "https://movie.douban.com/subject/1849031/"
+    },
+    {
+      "id": "public-legend-of-1900",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "海上钢琴师",
+      "subtitle": "The Legend of 1900",
+      "creator": "朱塞佩·托纳多雷",
+      "year": "1998",
+      "tags": [
+        "剧情",
+        "音乐"
+      ],
+      "summary": "生于远洋邮轮的天才钢琴师在八十八个有限琴键里弹出无限世界，却始终没有踏上无边无际的陆地。",
+      "sourceUrl": "https://www.imdb.com/title/tt0120731/"
+    },
+    {
+      "id": "public-se7en",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "七宗罪",
+      "subtitle": "Se7en",
+      "creator": "大卫·芬奇",
+      "year": "1995",
+      "tags": [
+        "悬疑",
+        "犯罪",
+        "惊悚"
+      ],
+      "summary": "阴雨连绵的城市里，老练警探与冲动搭档追查按七宗罪行凶的连环杀手，直至步入最冷酷的终局。",
+      "sourceUrl": "https://www.imdb.com/title/tt0114369/"
+    },
+    {
+      "id": "public-forrest-gump",
+      "kind": "movie",
+      "status": "unmarked",
+      "title": "阿甘正传",
+      "subtitle": "Forrest Gump",
+      "creator": "罗伯特·泽米吉斯",
+      "year": "1994",
+      "tags": [
+        "剧情",
+        "爱情"
+      ],
+      "summary": "纯粹执着的阿甘一路奔跑穿过美国数十年时代浪潮，用最朴素的善意回应世界的变幻。",
+      "sourceUrl": "https://movie.douban.com/subject/1292720/"
+    },
+    {
+      "id": "public-to-live",
+      "kind": "book",
+      "status": "unmarked",
+      "title": "活着",
+      "creator": "余华",
+      "year": "1993",
+      "tags": [
+        "小说",
+        "文学"
+      ],
+      "summary": "徐福贵历经战乱、饥荒与亲人相继离去，在极简克制的叙述里写尽普通人承受苦难、仍继续活下去的韧性。",
+      "sourceUrl": "https://book.douban.com/subject/4913064/"
     }
   ]
 }

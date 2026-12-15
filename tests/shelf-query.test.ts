@@ -55,3 +55,24 @@ test('来回切换示例时只改模式，不清空当前分类、视图和筛�
   await update({ demo: false })
   assert.deepEqual(router.currentRoute.value.query, query)
 })
+
+test('默认按年份从新到旧排序，支持区间年份与旧到新切换，缺年份条目沉底', () => {
+  const items = normalizeMedia({
+    items: [
+      { id: 'old', kind: 'book', title: '活着', status: 'unmarked', year: '1993', tags: [] },
+      { id: 'series', kind: 'movie', title: '《复仇者联盟》系列', status: 'unmarked', year: '2012–2019', tags: [] },
+      { id: 'mid', kind: 'movie', title: '爱乐之城', status: 'unmarked', year: '2016', tags: [] },
+      { id: 'newest', kind: 'movie', title: '蜘蛛侠4：崭新之日', status: 'unmarked', year: '2026', tags: [] },
+      { id: 'noyear', kind: 'book', title: '无年份本机书', status: 'unmarked', tags: [] },
+    ],
+  })
+  assert.equal(defaultShelfQuery.sort, 'yearDesc')
+  assert.deepEqual(
+    filterMedia(items, defaultShelfQuery).map(item => item.id),
+    ['newest', 'series', 'mid', 'old', 'noyear'],
+  )
+  assert.deepEqual(
+    filterMedia(items, { ...defaultShelfQuery, sort: 'yearAsc' }).map(item => item.id),
+    ['old', 'series', 'mid', 'newest', 'noyear'],
+  )
+})

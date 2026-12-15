@@ -18,9 +18,10 @@ defineEmits<{ open: [item: MediaItem] }>()
     </button>
     <div class="card-copy">
       <div class="card-title-line"><button class="card-title" :title="item.subtitle" @click="$emit('open', item)">{{ item.title }}</button><span v-if="item.score !== undefined" class="card-score"><Star :size="12" fill="currentColor" />{{ item.score.toFixed(1) }}</span></div>
+      <p v-if="view === 'grid' && item.year" class="card-year">{{ item.year }}</p>
       <template v-if="view === 'list'">
         <p v-if="item.subtitle" class="card-subtitle">{{ item.subtitle }}</p>
-        <p class="card-author">{{ item.creator }}</p>
+        <p v-if="item.creator || item.year" class="card-author">{{ [item.creator, item.year].filter(Boolean).join(' · ') }}</p>
         <ReviewText v-if="item.review" :text="item.review" :spoiler="item.spoiler" preview />
         <p v-else-if="item.summary" class="card-description">{{ item.summary }}</p>
       </template>
