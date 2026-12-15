@@ -93,20 +93,22 @@ export function validateReleaseCatalog(project: string, localItems = validateCat
   if (!data || Object.keys(data).some(key => key !== 'items')) throw Error('Unexpected release catalog field')
   const items = normalizeMedia(data)
   const localIds = new Set(localItems.map(item => item.id))
-  const localTitles = new Set(localItems.map(item => item.title))
-  if (items.some(item => localIds.has(item.id) || localTitles.has(item.title))) throw Error('Release and local catalogs overlap')
+  if (items.some(item => localIds.has(item.id))) throw Error('Release and local catalogs overlap')
+  const allowedSourceHosts = new Set(['book.douban.com', 'movie.douban.com', 'www.imdb.com', 'www.tvmaze.com', 'zh.wikisource.org', 'standardebooks.org'])
+  const yearPattern = /^\d{4}(?:[–-]\d{4})?$/
   if (!items.length || items.some(item => {
-    const readingSource = item.readingUrl && URL.parse(item.readingUrl)
+    const sourceHost = item.sourceUrl ? URL.parse(item.sourceUrl)?.hostname : undefined
+    const readingHost = item.readingUrl ? URL.parse(item.readingUrl)?.hostname : undefined
     const validSource = item.kind === 'book'
-      ? !!readingSource && ['zh.wikisource.org', 'standardebooks.org'].includes(readingSource.hostname) && item.sourceUrl === undefined
-      : /^https:\/\/movie\.douban\.com\/subject\/\d+\/$/.test(item.sourceUrl ?? '') && item.readingUrl === undefined &&
-        !!item.creator?.trim() && /^\d{4}$/.test(item.year ?? '') && !!item.summary?.trim() && item.tags.length > 0
+      ? (!sourceHost || allowedSourceHosts.has(sourceHost)) && (!readingHost || allowedSourceHosts.has(readingHost))
+      : !!sourceHost && allowedSourceHosts.has(sourceHost) && item.readingUrl === undefined &&
+        !!item.creator?.trim() && yearPattern.test(item.year ?? '') && !!item.summary?.trim() && item.tags.length > 0
     return !item.id.startsWith('public-') || item.status !== 'unmarked' || !validSource || item.cover !== undefined || item.metadataSource !== undefined ||
       item.review !== undefined || item.reviewUrl !== undefined || item.score !== undefined ||
       item.date !== undefined || item.spoiler !== undefined
   })) throw Error('The release catalog must contain only independent public entries with verified sources')
   const coverDirectory = path.join(project, 'src/assets/public-covers')
-  const expected = new Set(items.filter(item => item.kind === 'book').map(item => `${item.id}.webp`))
+  const expected = new Set(items.map(item => `${item.id}.webp`))
   if (!fs.existsSync(coverDirectory)) throw Error('Missing public cover directory')
   for (const entry of fs.readdirSync(coverDirectory, { withFileTypes: true })) {
     if (!entry.isFile() || !expected.delete(entry.name)) throw Error(`Undeclared public cover: ${entry.name}`)
@@ -116,12 +118,11 @@ export function validateReleaseCatalog(project: string, localItems = validateCat
 }
 
 export function countReleaseCovers(files: string[], items: MediaItem[]) {
-  const books = items.filter(item => item.kind === 'book')
-  const expected = new Set(books.map(item => item.id))
+  const expected = new Set(items.map(item => item.id))
   for (const file of files) {
     const cover = PUBLIC_RELEASE_COVER_PATTERN.exec(toPosixPath(file))
     if (cover && !expected.delete(cover[1])) throw Error(`Unexpected or duplicate release cover: ${file}`)
   }
   if (expected.size) throw Error(`Missing built release cover: ${[...expected].join(', ')}`)
-  return books.length
+  return items.length
 }

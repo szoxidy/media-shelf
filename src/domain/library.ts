@@ -52,6 +52,12 @@ export function safePublicUrl(value: string | undefined): string | undefined {
     return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined
   } catch { return undefined }
 }
+const DATA_IMAGE_URL = /^data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/
+export function safeCoverUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  if (DATA_IMAGE_URL.test(value)) return value
+  return safePublicUrl(value)
+}
 const fields = new Set(['id', 'kind', 'status', 'title', 'subtitle', 'creator', 'year', 'publisher', 'cover', 'summary', 'review', 'date', 'score', 'tags', 'metadataSource', 'sourceUrl', 'readingUrl', 'reviewUrl', 'spoiler'])
 export function normalizeMedia(data: unknown): MediaItem[] {
   if (!data || typeof data !== 'object' || !('items' in data) || !Array.isArray(data.items)) throw Error('media.json: items must be an array')
@@ -74,4 +80,165 @@ export function normalizeMedia(data: unknown): MediaItem[] {
     for (const field of ['cover', 'sourceUrl', 'readingUrl', 'reviewUrl']) if (item[field] && !safePublicUrl(item[field] as string)) fail(`invalid ${field}`)
     return { ...item, title: (item.title as string).trim(), tags: item.tags || [] } as unknown as MediaItem
   })
+}
+
+export interface PrivateBookSummary {
+  id: string
+  filename: string
+  format: 'epub' | 'pdf'
+  trashed: boolean
+  entryId: string | null
+}
+
+export interface MergedShelf {
+  items: MediaItem[]
+  hiddenStarterKinds: Set<MediaKind>
+  userEntryIds: Set<string>
+  privateBookFiles: Map<string, string>
+}
+
+export function isStarterItem(item: Pick<MediaItem, 'id'>) {
+  return item.id.startsWith('public-')
+}
+
+export function privateBookEntryId(bookId: string) {
+  return `private-book-${bookId.slice(0, 14).toLowerCase().replace(/[^a-z0-9]/g, '0')}`
+}
+
+export function mergeShelfCollection(
+  baseItems: MediaItem[],
+  userEntries: MediaItem[],
+  privateBooks: PrivateBookSummary[],
+  records: Record<string, PersonalRecord>,
+  resolveTitle?: (book: PrivateBookSummary) => string,
+): MergedShelf {
+  const activePrivateBooks = privateBooks.filter(book => !book.trashed)
+  const hiddenStarterKinds = new Set<MediaKind>()
+  for (const entry of userEntries) hiddenStarterKinds.add(entry.kind)
+  if (activePrivateBooks.length > 0) hiddenStarterKinds.add('book')
+
+  const userEntryIds = new Set(userEntries.map(entry => entry.id))
+  const privateBookFiles = new Map<string, string>()
+  const privateBookItems: MediaItem[] = []
+  for (const book of activePrivateBooks) {
+    if (book.entryId && userEntryIds.has(book.entryId)) {
+      privateBookFiles.set(book.entryId, book.id)
+      continue
+    }
+    const id = privateBookEntryId(book.id)
+    if (privateBookFiles.has(id)) continue
+    privateBookFiles.set(id, book.id)
+    const fallbackTitle = book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim() || book.filename
+    privateBookItems.push({
+      id,
+      kind: 'book',
+      status: 'unmarked',
+      title: resolveTitle ? resolveTitle(book) : fallbackTitle,
+      subtitle: `${book.format.toUpperCase()} · 本机电子书`,
+      tags: [],
+    })
+  }
+
+  const visibleBase = baseItems.filter(item => !(isStarterItem(item) && hiddenStarterKinds.has(item.kind)))
+  const items = [...userEntries, ...privateBookItems, ...visibleBase].map(item => {
+    const record = records[item.id]
+    return record ? { ...item, ...record } : item
+  })
+  return { items, hiddenStarterKinds, userEntryIds, privateBookFiles }
+}
+
+function makeUserId(seed: string, taken: Set<string>) {
+  const slug = seed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32)
+  const suffix = Math.random().toString(36).slice(2, 8)
+  let candidate = `user-${slug || 'item'}-${suffix}`
+  while (taken.has(candidate)) candidate = `user-${slug || 'item'}-${Math.random().toString(36).slice(2, 8)}`
+  taken.add(candidate)
+  return candidate
+}
+
+export interface UserEntryDraft {
+  kind: MediaKind
+  title: string
+  subtitle?: string
+  creator?: string
+  year?: string
+  status?: ShelfStatus
+  tags?: string[]
+  summary?: string
+  cover?: string
+  sourceUrl?: string
+}
+
+export function createUserEntry(draft: UserEntryDraft, takenIds = new Set<string>()): MediaItem {
+  const title = draft.title.trim()
+  if (!title) throw Error('请输入作品名称。')
+  const cover = draft.cover?.trim() || undefined
+  if (cover && !safeCoverUrl(cover)) throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
+  const sourceUrl = draft.sourceUrl?.trim() || undefined
+  if (sourceUrl && !safePublicUrl(sourceUrl)) throw Error('来源链接仅支持 HTTPS 地址。')
+  return {
+    id: makeUserId(draft.kind, takenIds),
+    kind: draft.kind,
+    status: draft.status && isShelfStatus(draft.status) ? draft.status : 'unmarked',
+    title,
+    subtitle: draft.subtitle?.trim() || undefined,
+    creator: draft.creator?.trim() || undefined,
+    year: draft.year?.trim() || undefined,
+    summary: draft.summary?.trim() || undefined,
+    cover,
+    sourceUrl,
+    tags: (draft.tags || []).map(tag => tag.trim()).filter(Boolean),
+  }
+}
+
+export function parseImportedCollection(raw: unknown, existingIds: Iterable<string> = []): MediaItem[] {
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && 'items' in raw && Array.isArray((raw as { items: unknown }).items)
+      ? (raw as { items: unknown[] }).items
+      : null
+  if (!list || !list.length) throw Error('清单为空或格式不正确，请导入包含书影音数组或 items 字段的 JSON。')
+
+  const taken = new Set(existingIds)
+  const results: MediaItem[] = []
+  for (const [index, entry] of list.entries()) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Error(`第 ${index + 1} 条记录格式无效。`)
+    const obj = entry as Record<string, unknown>
+    if (!isMediaKind(obj.kind)) throw Error(`第 ${index + 1} 条缺少有效分类（book / movie / tv）。`)
+    if (typeof obj.title !== 'string' || !obj.title.trim()) throw Error(`第 ${index + 1} 条缺少名称。`)
+    const status = isShelfStatus(obj.status) ? obj.status : 'unmarked'
+    const rawId = typeof obj.id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(obj.id) ? obj.id : ''
+    const id = rawId && !rawId.startsWith('public-') && !rawId.startsWith('example-') && !taken.has(rawId)
+      ? (taken.add(rawId), rawId)
+      : makeUserId(obj.kind, taken)
+    const cover = typeof obj.cover === 'string' && obj.cover.trim() ? obj.cover.trim() : undefined
+    if (cover && !safeCoverUrl(cover)) throw Error(`第 ${index + 1} 条封面地址无效。`)
+    const sourceUrl = typeof obj.sourceUrl === 'string' && obj.sourceUrl.trim() ? safePublicUrl(obj.sourceUrl.trim()) : undefined
+    const readingUrl = typeof obj.readingUrl === 'string' && obj.readingUrl.trim() ? safePublicUrl(obj.readingUrl.trim()) : undefined
+    const reviewUrl = typeof obj.reviewUrl === 'string' && obj.reviewUrl.trim() ? safePublicUrl(obj.reviewUrl.trim()) : undefined
+    const score = isScore(obj.score) ? obj.score : undefined
+    const date = typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date) ? obj.date : undefined
+    const tags = Array.isArray(obj.tags) ? obj.tags.filter((t): t is string => typeof t === 'string' && !!t.trim()).map(t => t.trim()) : []
+    results.push({
+      id,
+      kind: obj.kind,
+      status,
+      title: obj.title.trim(),
+      subtitle: typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined,
+      creator: typeof obj.creator === 'string' && obj.creator.trim() ? obj.creator.trim() : undefined,
+      year: typeof obj.year === 'string' && obj.year.trim() ? obj.year.trim() : undefined,
+      publisher: typeof obj.publisher === 'string' && obj.publisher.trim() ? obj.publisher.trim() : undefined,
+      cover,
+      summary: typeof obj.summary === 'string' && obj.summary.trim() ? obj.summary.trim() : undefined,
+      review: typeof obj.review === 'string' && obj.review.trim() ? obj.review.trim() : undefined,
+      date,
+      score,
+      tags,
+      sourceUrl,
+      readingUrl,
+      reviewUrl,
+      spoiler: typeof obj.spoiler === 'boolean' ? obj.spoiler : undefined,
+    })
+  }
+  return results
 }

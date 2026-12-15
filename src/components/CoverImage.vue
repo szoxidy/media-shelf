@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { BookOpen, Clapperboard, Tv } from 'lucide-vue-next'
-import { kindLabels, safePublicUrl } from '../domain/library.ts'
+import { kindLabels, safeCoverUrl } from '../domain/library.ts'
 import type { MediaItem } from '../domain/library.ts'
 import { coverFrames } from '../domain/cover-framing.ts'
 
 const props = defineProps<{ item: MediaItem; eager?: boolean }>()
 const publicCovers = import.meta.glob<string>('../assets/public-covers/*.webp', { eager: true, query: '?url&no-inline', import: 'default' })
 const exampleCovers = import.meta.glob<string>('../assets/example-covers/*.svg', { eager: true, query: '?url&no-inline', import: 'default' })
-const cover = computed(() => safePublicUrl(props.item.cover) || publicCovers[`../assets/public-covers/${props.item.id}.webp`] || exampleCovers[`../assets/example-covers/${props.item.id}.svg`])
+const cover = computed(() => safeCoverUrl(props.item.cover) || publicCovers[`../assets/public-covers/${props.item.id}.webp`] || exampleCovers[`../assets/example-covers/${props.item.id}.svg`])
 const textualCover = computed(() => !cover.value && props.item.kind !== 'book')
 const coverIcon = { book: BookOpen, movie: Clapperboard, tv: Tv }
 const frame = computed(() => import.meta.env.DEV ? coverFrames[props.item.id] : undefined)

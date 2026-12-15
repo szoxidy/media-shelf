@@ -9,8 +9,8 @@ import RatingInput from './RatingInput.vue'
 import { isScore, kindLabels, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
 import { localDay } from '../domain/reading.ts'
 import type { MediaItem, PersonalRecord, ShelfStatus } from '../domain/library.ts'
-const props = defineProps<{ item: MediaItem | null; local?: boolean; demo?: boolean; saveError?: string }>()
-const emit = defineEmits<{ close: []; private: [item: MediaItem]; save: [record: PersonalRecord]; reset: [id: string] }>()
+const props = defineProps<{ item: MediaItem | null; local?: boolean; userCreated?: boolean; demo?: boolean; saveError?: string }>()
+const emit = defineEmits<{ close: []; private: [item: MediaItem]; save: [record: PersonalRecord]; reset: [id: string]; removeEntry: [id: string] }>()
 const editing = ref(false)
 const draft = ref({ status: 'unmarked' as ShelfStatus, review: '', score: '', spoiler: false })
 watch(() => props.item, item => { editing.value = false; draft.value = { status: item?.status || 'unmarked', review: item?.review || '', score: item?.score === undefined ? '' : String(item.score), spoiler: item?.spoiler || false } })
@@ -33,7 +33,7 @@ function save() {
       </div>
       <div class="detail-copy">
         <header class="detail-heading">
-        <div class="detail-kicker"><span>{{ kindLabels[item.kind] }}</span><span v-if="demo" class="example-pill">示例</span><span v-if="local" class="example-pill">本地记录</span></div>
+        <div class="detail-kicker"><span>{{ kindLabels[item.kind] }}</span><span v-if="demo" class="example-pill">示例</span><span v-else-if="userCreated" class="example-pill">自建条目</span><span v-if="local" class="example-pill">本地记录</span></div>
         <h2>{{ item.title }}</h2><p v-if="item.subtitle" class="detail-subtitle">{{ item.subtitle }}</p>
         <p v-if="item.creator" class="detail-author">{{ item.creator }}</p>
         <p v-if="item.publisher || item.year" class="detail-publication">{{ [item.publisher, item.year].filter(Boolean).join(' / ') }}</p>
@@ -58,7 +58,7 @@ function save() {
             </form>
           </Transition>
         </section>
-        <div v-if="safePublicUrl(item.sourceUrl) || safePublicUrl(item.reviewUrl)" class="detail-links"><a v-if="safePublicUrl(item.sourceUrl)" :href="safePublicUrl(item.sourceUrl)" target="_blank" rel="noopener noreferrer">作品来源<ExternalLink :size="13" /></a><a v-if="safePublicUrl(item.reviewUrl)" :href="safePublicUrl(item.reviewUrl)" target="_blank" rel="noopener noreferrer">完整感想<ExternalLink :size="13" /></a></div>
+        <div v-if="safePublicUrl(item.sourceUrl) || safePublicUrl(item.reviewUrl) || (userCreated && !demo)" class="detail-links"><a v-if="safePublicUrl(item.sourceUrl)" :href="safePublicUrl(item.sourceUrl)" target="_blank" rel="noopener noreferrer">作品来源<ExternalLink :size="13" /></a><a v-if="safePublicUrl(item.reviewUrl)" :href="safePublicUrl(item.reviewUrl)" target="_blank" rel="noopener noreferrer">完整感想<ExternalLink :size="13" /></a><button v-if="userCreated && !demo" class="text-button record-reset" type="button" @click="emit('removeEntry', item.id)"><Trash2 :size="14" />移出收藏</button></div>
         </div>
       </div>
     </div>

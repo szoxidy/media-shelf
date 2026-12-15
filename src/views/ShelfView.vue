@@ -9,7 +9,7 @@ import { useToast } from '../composables/useToast.ts'
 import {
   Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
   Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
-  Brain, Users, Orbit, Info,
+  Brain, Users, Orbit, Info, Plus, FileUp,
   ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, RotateCcw, FlaskConical, UserRound,
 } from 'lucide-vue-next'
 import MediaCard from '../components/MediaCard.vue'
@@ -18,8 +18,8 @@ import SelectMenu from '../components/SelectMenu.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import MediaDetail from '../components/MediaDetail.vue'
 import ReviewText from '../components/ReviewText.vue'
-import { isMediaKind, shelfStatuses, statusLabel } from '../domain/library.ts'
-import type { MediaItem, ShelfStatus } from '../domain/library.ts'
+import { isMediaKind, kindLabels, shelfStatuses, statusLabel } from '../domain/library.ts'
+import type { MediaItem, MediaKind, ShelfStatus } from '../domain/library.ts'
 import { belongsToSection, clearedFilters, featuredTopics, filterMedia, sectionLabels, sortOptions } from '../domain/shelf-query.ts'
 import type { FeaturedTopicName, ShelfSection } from '../domain/shelf-query.ts'
 import { statusIcons } from '../components/status-icons.ts'
@@ -34,10 +34,31 @@ const { day: spotlightDay } = useDailySpotlight()
 const demoMode = computed(() => filters.value.demo)
 const libraryTitle = ref<HTMLHeadingElement>()
 const archiveOpen = ref(false)
-const { items, records, archivedRecords, saveError, exportHref, saveRecord, removeRecord, clearSaveError } = useShelfLibrary(demoMode, notify)
+const {
+  items, records, archivedRecords, userEntryIds, privateBookIdFor,
+  saveError, exportHref, saveRecord, removeRecord, addEntry, importEntries, removeEntry, clearSaveError,
+} = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
+const addOpen = ref(false)
+const addError = ref('')
+const importInput = ref<HTMLInputElement>()
+const entryDraft = ref({
+  kind: 'book' as MediaKind,
+  title: '',
+  subtitle: '',
+  creator: '',
+  year: '',
+  status: 'unmarked' as ShelfStatus,
+  tags: '',
+  cover: '',
+  summary: '',
+})
+const kindOptions = (Object.keys(kindLabels) as MediaKind[]).map(value => ({ value, label: kindLabels[value] }))
+const draftStatuses = computed(() =>
+  shelfStatuses.map(value => ({ value, label: statusLabel({ kind: entryDraft.value.kind, status: value }) })),
+)
 const sidebarOpen = ref(false)
 const sidebarToggle = ref<HTMLButtonElement>()
 const sidebarClose = ref<HTMLButtonElement>()
@@ -92,7 +113,81 @@ function openPrivate(item?: MediaItem) {
   toolsPanel.value?.hidePopover()
   sidebarOpen.value = false
   selectedId.value = null
+  const bookId = item ? privateBookIdFor(item.id) : undefined
+  if (bookId) {
+    void router.push({ name: 'reader', params: { bookId } })
+    return
+  }
   void router.push({ name: 'library', query: item ? { entry: item.id } : {} })
+}
+function openAddDialog() {
+  toolsPanel.value?.hidePopover()
+  addError.value = ''
+  const defaultKind = isMediaKind(filters.value.kind) ? filters.value.kind : 'book'
+  entryDraft.value = { kind: defaultKind, title: '', subtitle: '', creator: '', year: '', status: 'unmarked', tags: '', cover: '', summary: '' }
+  addOpen.value = true
+}
+function pickCoverFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!/^image\/(?:webp|png|jpeg)$/.test(file.type)) {
+    addError.value = '封面仅支持 PNG、JPG 或 WebP 图片。'
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    addError.value = '封面图片请小于 2 MB。'
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (typeof reader.result === 'string') {
+      entryDraft.value.cover = reader.result
+      addError.value = ''
+    }
+  }
+  reader.onerror = () => { addError.value = '图片读取失败，请重试。' }
+  reader.readAsDataURL(file)
+}
+async function submitEntry() {
+  addError.value = ''
+  try {
+    await addEntry({
+      kind: entryDraft.value.kind,
+      title: entryDraft.value.title,
+      subtitle: entryDraft.value.subtitle,
+      creator: entryDraft.value.creator,
+      year: entryDraft.value.year,
+      status: entryDraft.value.status,
+      tags: entryDraft.value.tags.split(/[、,，/\s]+/).filter(Boolean),
+      cover: entryDraft.value.cover,
+      summary: entryDraft.value.summary,
+    })
+    addOpen.value = false
+  } catch (cause) {
+    addError.value = cause instanceof Error ? cause.message : '添加失败，请重试。'
+  }
+}
+function triggerImportCollection() {
+  toolsPanel.value?.hidePopover()
+  importInput.value?.click()
+}
+async function handleImportCollection(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const raw = JSON.parse(await file.text())
+    await importEntries(raw)
+  } catch (cause) {
+    notify(cause instanceof Error ? cause.message : '导入清单失败，请检查 JSON 格式')
+  }
+}
+async function handleRemoveEntry(id: string) {
+  await removeEntry(id)
+  if (selectedId.value === id) selectedId.value = null
 }
 function selectTopic(name: string) {
   void update({ kind: 'book', topic: filters.value.topic === name ? '' : name })
@@ -169,11 +264,14 @@ onBeforeUnmount(() => {
           </button>
           <button class="icon-button" popovertarget="shelf-tools" aria-label="书架工具" title="书架工具"><Ellipsis :size="22" /></button>
           <div id="shelf-tools" ref="toolsPanel" popover class="tools-menu">
+            <button v-if="!demoMode" @click="openAddDialog"><Plus :size="18" /><span>添加书影音</span></button>
+            <button v-if="!demoMode" @click="triggerImportCollection"><FileUp :size="18" /><span>导入清单</span></button>
+            <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
             <a :href="exportHref" :download="filters.demo ? 'shelf-examples.json' : 'shelf-collection.json'" @click="toolsPanel?.hidePopover()"><Download :size="18" /><span>导出清单</span></a>
             <button v-if="archivedRecords.length" @click="archiveOpen = true; toolsPanel?.hidePopover()"><NotebookPen :size="18" /><span>旧版收藏记录</span></button>
-            <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
             <button @click="aboutOpen = true; toolsPanel?.hidePopover()"><Info :size="18" /><span>关于</span></button>
           </div>
+          <input ref="importInput" type="file" accept="application/json,.json" class="sr-only" aria-label="导入书影音清单" @change="handleImportCollection">
         </div>
       </header>
 
@@ -202,6 +300,7 @@ onBeforeUnmount(() => {
                 <button class="demo-return" @click="toggleDemo"><ArrowLeft :size="15" aria-hidden="true" />回到收藏</button>
               </div>
               <button v-if="filters.kind === 'notes' && archivedRecords.length" class="text-button" @click="archiveOpen = true"><NotebookPen :size="15" />旧版收藏记录 · {{ archivedRecords.length }}</button>
+              <button v-if="!demoMode" class="icon-button" aria-label="添加书影音" title="添加书影音" @click="openAddDialog"><Plus :size="19" /></button>
               <div v-if="filters.kind !== 'notes'" class="library-view">
                 <button class="icon-button" :class="{ active: filters.view === 'grid' }" aria-label="封面视图" title="封面" :aria-pressed="filters.view === 'grid'" @click="update({ view: 'grid' })"><LayoutGrid :size="18" /></button>
                 <button class="icon-button" :class="{ active: filters.view === 'list' }" aria-label="图文视图" title="图文" :aria-pressed="filters.view === 'list'" @click="update({ view: 'list' })"><List :size="20" /></button>
@@ -235,7 +334,33 @@ onBeforeUnmount(() => {
       </div>
     </main>
 
-    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" />
+    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :user-created="!!(selected && userEntryIds.has(selected.id))" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" @remove-entry="handleRemoveEntry" />
+    <BaseDialog :open="addOpen" title="添加书影音" @close="addOpen = false">
+      <div class="add-entry-dialog">
+        <h2>添加书影音</h2>
+        <form class="record-form" @submit.prevent="submitEntry">
+          <div class="record-field"><span>分类</span><SelectMenu v-model="entryDraft.kind" label="作品分类" :options="kindOptions" /></div>
+          <div class="record-field"><span>状态</span><SelectMenu v-model="entryDraft.status" label="阅读 / 观看状态" :options="draftStatuses" /></div>
+          <label class="record-form__full"><span>名称</span><input v-model="entryDraft.title" type="text" required maxlength="120" placeholder="例如：活着 / 盗梦空间 / 绝命毒师"></label>
+          <label><span>作者 / 导演</span><input v-model="entryDraft.creator" type="text" maxlength="80" placeholder="可选"></label>
+          <label><span>年份</span><input v-model="entryDraft.year" type="text" maxlength="20" placeholder="例如：2023 或 2012–2019"></label>
+          <label class="record-form__full"><span>标签</span><input v-model="entryDraft.tags" type="text" maxlength="120" placeholder="空格或顿号分隔，如：科幻 悬疑"></label>
+          <div class="record-field record-form__full">
+            <span>封面（可选）</span>
+            <div class="cover-input-row">
+              <input v-model="entryDraft.cover" type="text" placeholder="粘贴 HTTPS 封面链接，或右侧选图">
+              <label class="button button--small cover-upload-btn">选图<input type="file" accept="image/png,image/jpeg,image/webp" class="file-input" @change="pickCoverFile"></label>
+            </div>
+          </div>
+          <label class="record-form__full"><span>简介</span><textarea v-model="entryDraft.summary" rows="3" maxlength="1000" placeholder="可选，留一点作品说明。"></textarea></label>
+          <p v-if="addError" class="form-error record-form__full" role="alert">{{ addError }}</p>
+          <div class="record-form__footer">
+            <small>添加后将自动隐藏该分类的初始示意，仅保存在本机浏览器</small>
+            <button class="button button--primary" type="submit">添加</button>
+          </div>
+        </form>
+      </div>
+    </BaseDialog>
     <BaseDialog :open="archiveOpen" title="旧版收藏记录" @close="archiveOpen = false">
       <div class="archive-records">
         <h2>旧版收藏记录</h2>
