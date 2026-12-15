@@ -247,6 +247,7 @@ button, a { touch-action: manipulation; }
 .cover-open { position: absolute; right: 2px; bottom: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--accent); background: var(--surface); opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .3s var(--ease); }
 .card-cover-button:hover .cover-open, .card-cover-button:focus-visible .cover-open { opacity: 1; transform: none; }
 .card-copy { padding: 10px 5px 0; text-align: center; }
+.card-year { margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .card-title-line { display: flex; align-items: center; justify-content: center; gap: 7px; }
 .card-title { display: -webkit-box; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: inherit; line-height: 1.7; }
 .card-score { display: flex; align-items: center; gap: 3px; color: #b69a68; }
