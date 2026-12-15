@@ -20,9 +20,10 @@ export function useReadingSession(bookId: Ref<string | null>, ready: Ref<boolean
   let flushedAt = Date.now()
   let lastActivity = 0
   let ticker: ReturnType<typeof setInterval> | undefined
+  let unmounted = false
 
   function scheduleRetry() {
-    if (retryTimer || !pending.size) return
+    if (unmounted || retryTimer || !pending.size) return
     retryTimer = setTimeout(() => {
       retryTimer = undefined
       void flush()
@@ -97,6 +98,11 @@ export function useReadingSession(bookId: Ref<string | null>, ready: Ref<boolean
     ticker = setInterval(sync, 1000)
   })
   onBeforeUnmount(() => {
+    unmounted = true
+    if (retryTimer) {
+      clearTimeout(retryTimer)
+      retryTimer = undefined
+    }
     collect(clock.transition(false, Date.now()))
     void flush()
     clearInterval(ticker)

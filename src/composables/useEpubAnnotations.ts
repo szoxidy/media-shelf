@@ -26,6 +26,7 @@ export function useEpubAnnotations(onOpen: () => void) {
 
   function clear() {
     annotation.value = null
+    annotationLink = null
   }
 
   async function show(link: HTMLAnchorElement, contents: Contents, book: Book | undefined) {
