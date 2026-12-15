@@ -13,7 +13,7 @@ export function nextSpotlightDelay(now = new Date()) {
 }
 
 export function dailySpotlight(items: MediaItem[], day: string, count = 5) {
-  const books = items.filter(item => item.kind === 'book' && (item.cover || item.readingUrl)).sort((a, b) => a.id.localeCompare(b.id, 'en'))
+  const books = items.filter(item => item.kind === 'book' && (item.cover || item.readingUrl || item.id.startsWith('public-'))).sort((a, b) => a.id.localeCompare(b.id, 'en'))
   let seed = 2166136261
   for (const character of `shelf:${day}`) seed = Math.imul(seed ^ character.charCodeAt(0), 16777619)
   const random = () => {

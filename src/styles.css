@@ -345,8 +345,15 @@ button, a { touch-action: manipulation; }
 .record-form label, .record-field { min-width: 0; color: var(--subtle); }
 .record-field { display: grid; align-content: start; gap: 7px; }
 .record-form label > span { color: var(--muted); }
-.record-form textarea { display: block; width: 100%; border: 1px solid var(--line); padding: 9px 10px; background: var(--page); border-radius: var(--radius-control); margin-top: 7px; line-height: 1.8; transition: border-color .18s, box-shadow .18s; }
-.record-form textarea:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.record-form textarea,
+.record-form input[type='text'] { display: block; width: 100%; border: 1px solid var(--line); padding: 9px 10px; background: var(--page); border-radius: var(--radius-control); margin-top: 7px; line-height: 1.6; color: var(--ink); transition: border-color .18s, box-shadow .18s; }
+.record-form textarea:focus-visible,
+.record-form input[type='text']:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.add-entry-dialog h2 { margin-bottom: 18px; }
+.cover-input-row { display: flex; align-items: center; gap: 8px; }
+.cover-input-row input[type='text'] { flex: 1; min-width: 0; margin-top: 0; }
+.cover-upload-btn { position: relative; overflow: hidden; flex-shrink: 0; cursor: pointer; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
 .record-editor-enter-active, .record-editor-leave-active { transition: opacity .18s, transform .22s var(--ease); }
 .record-editor-enter-from, .record-editor-leave-to { opacity: 0; transform: translateY(5px); }
 .rating-control { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 40px; padding: 3px 8px 3px 11px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--page); transition: border-color .18s, background .18s; }

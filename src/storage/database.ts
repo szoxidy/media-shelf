@@ -1,7 +1,7 @@
-export type ShelfStoreName = 'books' | 'records' | 'reading'
+export type ShelfStoreName = 'books' | 'records' | 'reading' | 'entries'
 
 const DATABASE_NAME = 'szoxidy-private-books'
-const DATABASE_VERSION = 3
+const DATABASE_VERSION = 4
 
 let pendingConnection: Promise<IDBDatabase> | undefined
 
@@ -19,6 +19,7 @@ export function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains('books')) database.createObjectStore('books', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('records')) database.createObjectStore('records', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('reading')) database.createObjectStore('reading', { keyPath: 'id' })
+      if (!database.objectStoreNames.contains('entries')) database.createObjectStore('entries', { keyPath: 'id' })
     }
     request.onsuccess = () => {
       if (blocked) { request.result.close(); return }
