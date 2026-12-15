@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ArrowLeftRight, Palette, LoaderCircle } from 'lucide-vue-next'
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist'
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { adjacentPdfPage, normalizePdfPage } from '../../domain/reader-layout.ts'
 import { openPdfDocument } from '../../infrastructure/pdf-runtime.ts'
 import { readStorage, storageKeys, writeStorage } from '../../storage/browser-storage.ts'
@@ -37,6 +37,7 @@ async function renderPage() {
   const current = ++version
   busy.value = true
   error.value = ''
+  let sheets: PDFPageProxy[] = []
   try {
     const previous = rendering
     previous.forEach(task => task.cancel())
@@ -51,7 +52,7 @@ async function renderPage() {
       secondCanvas.value.style.width = '0px'
       secondCanvas.value.style.height = '0px'
     }
-    const sheets = await Promise.all(numbers.map(number => pdf!.getPage(number)))
+    sheets = await Promise.all(numbers.map(number => pdf!.getPage(number)))
     if (current !== version || disposed || !viewport.value || !canvas.value || !secondCanvas.value) return
     const originals = sheets.map(page => page.getViewport({ scale: 1 }))
     const gap = sheets.length === 2 ? 16 : 0
@@ -72,12 +73,12 @@ async function renderPage() {
       return page.render({ canvas: target, viewport: size, transform: [ratio, 0, 0, ratio, 0, 0] })
     })
     await Promise.all(rendering.map(task => task.promise))
-    sheets.forEach(page => page.cleanup())
   } catch (cause) {
     if (current === version && !disposed && (cause as Error).name !== 'RenderingCancelledException') {
       error.value = cause instanceof Error ? cause.message : '这一页无法显示'
     }
   } finally {
+    sheets.forEach(page => page.cleanup())
     if (current === version && !disposed) {
       busy.value = false
       emit('rendered')
@@ -150,7 +151,7 @@ onBeforeUnmount(() => {
   cancelAnimationFrame(frame)
   rendering.forEach(task => task.cancel())
   pdf = undefined
-  void loadingTask?.destroy()
+  void loadingTask?.destroy().catch(() => {})
 })
 </script>
 
