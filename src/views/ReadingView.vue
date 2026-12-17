@@ -164,13 +164,13 @@ onBeforeUnmount(() => {
       <section class="journal-day" aria-label="当天阅读">
         <div class="journal-day-heading"><input :value="selectedDay" type="date" aria-label="选择阅读日期" :min="`${year}-01-01`" :max="year === currentYear ? today : `${year}-12-31`" @change="selectDate"><span v-if="selected && selectedBooks.length > 1">{{ readingDuration(selected.milliseconds) }}</span></div>
         <div aria-live="polite">
-          <button v-for="entry in selectedBooks" :key="entry.id" class="journal-book-row" :disabled="!entry.book || entry.book.trashed" @click="read(entry.bookId)"><CoverImage v-if="entry.item" :item="entry.item" /><BookOpen v-else :size="20" /><span>{{ entry.title }}</span><small>{{ readingDuration(entry.milliseconds) }}</small><ArrowUpRight :size="16" /></button>
+          <button v-for="entry in selectedBooks" :key="entry.id" class="journal-book-row" :disabled="!entry.book || entry.book.trashed" @click="read(entry.bookId)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="20" /></span><span class="journal-book-title">{{ entry.title }}</span><small>{{ readingDuration(entry.milliseconds) }}</small><ArrowUpRight :size="16" /></button>
           <p v-if="!selectedBooks.length" class="journal-empty-day"><BookOpen :size="18" /><span>没有阅读记录</span></p>
         </div>
       </section>
       <details v-if="recentBooks.length" class="journal-history">
         <summary>最近翻阅<small>{{ recentBooks.length }} 本</small><ChevronDown :size="15" /></summary>
-        <button v-for="entry in recentBooks" :key="entry.book.id" class="journal-book-row" :disabled="entry.book.trashed" @click="read(entry.book.id)"><CoverImage v-if="entry.item" :item="entry.item" /><BookOpen v-else :size="20" /><span>{{ entry.title }}</span><small>{{ readingDuration(entry.time) }}</small><ArrowUpRight :size="16" /></button>
+        <button v-for="entry in recentBooks" :key="entry.book.id" class="journal-book-row" :disabled="entry.book.trashed" @click="read(entry.book.id)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="20" /></span><span class="journal-book-title">{{ entry.title }}</span><small>{{ readingDuration(entry.time) }}</small><ArrowUpRight :size="16" /></button>
       </details>
       <footer class="journal-footer"><span><LockKeyhole :size="12" />记录存本机</span><button @click="router.push({ name: 'library' })">电子书<ArrowUpRight :size="13" /></button></footer>
     </div>
