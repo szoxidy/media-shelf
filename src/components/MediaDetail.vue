@@ -37,7 +37,7 @@ function save() {
         <h2>{{ item.title }}</h2><p v-if="item.subtitle" class="detail-subtitle">{{ item.subtitle }}</p>
         <p v-if="item.creator" class="detail-author">{{ item.creator }}</p>
         <p v-if="item.publisher || item.year" class="detail-publication">{{ [item.publisher, item.year].filter(Boolean).join(' / ') }}</p>
-        <div class="detail-state"><span class="status-label" :class="`status-label--${item.status}`"><span></span>{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span></div>
+        <div class="detail-state"><span class="status-label" :class="`status-label--${item.status}`">{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span></div>
         <div v-if="item.tags.length" class="detail-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
         </header>
         <div class="detail-body">
