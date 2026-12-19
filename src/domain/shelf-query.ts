@@ -2,6 +2,7 @@ import { isMediaKind, isShelfStatus, kindLabels } from './library.ts'
 import type { MediaItem, ShelfStatus } from './library.ts'
 
 export const sectionLabels = { all: '全部', ...kindLabels, notes: '札记' } as const
+export const mediaKinds = Object.keys(kindLabels).filter(isMediaKind)
 export type ShelfSection = keyof typeof sectionLabels
 
 export const featuredTopics = [
@@ -79,6 +80,19 @@ export function writeShelfQuery(filters: ShelfQuery): Record<string, string> {
 
 export function belongsToSection(item: MediaItem, section: ShelfSection) {
   return section === 'all' || (section === 'notes' ? Boolean(item.review) : item.kind === section)
+}
+
+export function hasShelfFilters(filters: ShelfQuery) {
+  return !!filters.query || !!filters.topic || filters.status !== 'all'
+}
+
+export function shelfGroups(filtered: MediaItem[], filters: ShelfQuery) {
+  if (filters.kind !== 'all' || hasShelfFilters(filters) || filters.view !== 'grid') return []
+
+  return mediaKinds.map(kind => {
+    const items = filtered.filter(item => item.kind === kind)
+    return { kind, total: items.length, items: items.slice(0, 6) }
+  }).filter(group => group.total > 0)
 }
 
 export function filterMedia(items: MediaItem[], filters: Omit<ShelfQuery, 'view' | 'demo'>): MediaItem[] {

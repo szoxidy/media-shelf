@@ -13,6 +13,8 @@
 .spotlight-title button { font-size: 19px; font-weight: 500; }
 .spotlight-title p, .spotlight-read { font-size: 12px; }
 .library-title-row h1 { font-size: 19px; font-weight: 600; letter-spacing: .02em; }
+.shelf-group h2 { font-size: 15px; font-weight: 500; }
+.shelf-group .text-button { font-size: 12px; }
 .library-title-row > span { font-size: 12px; }
 .state-tabs, .topic-chips, .select-menu--compact, .search-field { font-size: 12px; }
 .topic-chips small, .page-footer, .card-score, .micro-copy { font-size: 11px; }

@@ -10,7 +10,7 @@ import {
   Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
   Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
   Brain, Users, Orbit, Info, Plus, FileUp,
-  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, RotateCcw, FlaskConical, UserRound,
+  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, UserRound,
 } from 'lucide-vue-next'
 import MediaCard from '../components/MediaCard.vue'
 import ShelfSpotlight from '../components/ShelfSpotlight.vue'
@@ -20,7 +20,10 @@ import MediaDetail from '../components/MediaDetail.vue'
 import ReviewText from '../components/ReviewText.vue'
 import { isMediaKind, kindLabels, shelfStatuses, statusLabel } from '../domain/library.ts'
 import type { MediaItem, MediaKind, ShelfStatus } from '../domain/library.ts'
-import { belongsToSection, clearedFilters, featuredTopics, filterMedia, sectionLabels, sortOptions } from '../domain/shelf-query.ts'
+import {
+  belongsToSection, clearedFilters, featuredTopics, filterMedia, hasShelfFilters,
+  mediaKinds, sectionLabels, shelfGroups, sortOptions,
+} from '../domain/shelf-query.ts'
 import type { FeaturedTopicName, ShelfSection } from '../domain/shelf-query.ts'
 import { statusIcons } from '../components/status-icons.ts'
 import { dailySpotlight } from '../domain/spotlight.ts'
@@ -55,7 +58,7 @@ const entryDraft = ref({
   cover: '',
   summary: '',
 })
-const kindOptions = (Object.keys(kindLabels) as MediaKind[]).map(value => ({ value, label: kindLabels[value] }))
+const kindOptions = mediaKinds.map(value => ({ value, label: kindLabels[value] }))
 const draftStatuses = computed(() =>
   shelfStatuses.map(value => ({ value, label: statusLabel({ kind: entryDraft.value.kind, status: value }) })),
 )
@@ -66,6 +69,7 @@ const toolsPanel = ref<HTMLElement>()
 
 const selected = computed(() => items.value.find(item => item.id === selectedId.value) || null)
 const filtered = computed(() => filterMedia(items.value, filters.value))
+const groups = computed(() => shelfGroups(filtered.value, filters.value))
 const spotlightBooks = computed(() => dailySpotlight(items.value, spotlightDay.value))
 const topicIcons: Record<FeaturedTopicName, typeof Brain> = {
   '认知与决策': Brain,
@@ -77,7 +81,7 @@ const topics = computed(() => featuredTopics.map(collection => ({
   icon: topicIcons[collection.name],
   count: items.value.filter(item => item.tags.includes(collection.name)).length,
 })).filter(collection => collection.count > 0))
-const hasFilters = computed(() => !!filters.value.query || !!filters.value.topic || filters.value.status !== 'all')
+const hasFilters = computed(() => hasShelfFilters(filters.value))
 const headline = computed(() => filters.value.kind === 'all' ? '全部收藏' : sectionLabels[filters.value.kind])
 const sectionIcons = { all: Library, book: BookOpen, movie: Clapperboard, tv: Tv, notes: NotebookPen }
 const nav = (Object.keys(sectionLabels) as ShelfSection[]).map(value => ({ value, title: sectionLabels[value], icon: sectionIcons[value] }))
@@ -95,6 +99,7 @@ function count(section: ShelfSection) {
   return items.value.filter(item => belongsToSection(item, section)).length
 }
 function selectKind(kind: ShelfSection) {
+  if (groups.value.length && isMediaKind(kind)) window.scrollTo(0, 0)
   void update({ ...clearedFilters, kind })
   sidebarOpen.value = false
 }
@@ -320,7 +325,21 @@ onBeforeUnmount(() => {
             <button v-for="collection in topics" :key="collection.name" :class="{ active: filters.topic === collection.name }" :aria-pressed="filters.topic === collection.name" @click="selectTopic(collection.name)"><component :is="collection.icon" :size="15" />{{ collection.label }}<small>{{ collection.count }}</small></button>
             <button v-if="hasFilters" class="clear-filters" aria-label="清除筛选" title="清除筛选" @click="reset"><RotateCcw :size="15" /></button>
           </div>
-          <TransitionGroup v-if="filtered.length" :key="demoMode ? 'examples' : 'collection'" name="shelf" tag="div" class="media-grid" :class="{ 'media-grid--list': filters.view === 'list' || filters.kind === 'notes' }">
+          <template v-if="groups.length">
+            <section v-for="group in groups" :key="group.kind" class="shelf-group" :aria-labelledby="`group-${group.kind}`">
+              <div class="library-title-row">
+                <h2 :id="`group-${group.kind}`"><component :is="sectionIcons[group.kind]" :size="17" aria-hidden="true" />{{ kindLabels[group.kind] }}</h2>
+                <span>{{ group.total }}</span>
+                <button v-if="group.total > group.items.length" class="text-button" :aria-label="`查看全部${kindLabels[group.kind]}`" @click="selectKind(group.kind)">
+                  查看全部<ChevronRight :size="14" aria-hidden="true" />
+                </button>
+              </div>
+              <TransitionGroup :key="demoMode ? 'examples' : 'collection'" name="shelf" tag="div" class="media-grid">
+                <MediaCard v-for="item in group.items" :key="item.id" :item="item" view="grid" @open="openItem" />
+              </TransitionGroup>
+            </section>
+          </template>
+          <TransitionGroup v-else-if="filtered.length" :key="demoMode ? 'examples' : 'collection'" name="shelf" tag="div" class="media-grid" :class="{ 'media-grid--list': filters.view === 'list' || filters.kind === 'notes' }">
             <MediaCard v-for="item in filtered" :key="item.id" :item="item" :view="filters.kind === 'notes' ? 'list' : filters.view" @open="openItem" />
           </TransitionGroup>
           <div v-else class="empty-state">
