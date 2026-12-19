@@ -225,7 +225,15 @@ button, a { touch-action: manipulation; }
 .topic-chips .active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .topic-chips small { color: var(--muted); margin-left: 3px; }
 .topic-chips .clear-filters { padding: 7px; border-color: transparent; }
+.shelf-group { border-top: 1px solid var(--line); padding-top: 12px; }
+.shelf-group + .shelf-group { margin-top: 28px; }
+.shelf-group .library-title-row { min-height: 36px; gap: 8px; margin-bottom: 4px; }
+.shelf-group h2 { display: flex; align-items: center; gap: 7px; }
+.shelf-group h2 svg { color: var(--muted); }
+.shelf-group .text-button { margin-left: auto; min-height: 36px; gap: 3px; color: var(--muted); transition: color .2s; }
+.shelf-group .text-button:hover { color: var(--ink); }
 .media-grid { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 30px 27px; }
+.shelf-group .media-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .media-card { min-width: 0; }
 .card-cover-button { position: relative; display: block; width: 100%; padding: 12px 17px 15px; perspective: 800px; }
 .cover-art { position: relative; display: flex; align-items: center; justify-content: center; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border-radius: 2px; }
@@ -681,6 +689,9 @@ body:has(.reader-view) { overflow: hidden; }
   .sidebar-scrim { display: block; position: fixed; inset: 0; z-index: 35; width: 100%; height: 100%; background: var(--overlay); backdrop-filter: blur(5px); }
   body:has(.sidebar-scrim) { overflow: hidden; }
 }
+@media (width < 900px) {
+  .shelf-group .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 800px) {
   .private-books-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -749,6 +760,8 @@ body:has(.reader-view) { overflow: hidden; }
   .select-options > button { min-height: 44px; }
   .topic-chips { margin: 0 0 16px; gap: 6px; }
   .topic-chips button { min-height: 36px; padding-inline: 9px; }
+  .shelf-group { padding-top: 6px; }
+  .shelf-group + .shelf-group { margin-top: 20px; }
   .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 12px; }
   .card-cover-button { padding: 7px 3px 9px; }
   .card-copy { padding-top: 7px; }
@@ -833,6 +846,7 @@ body:has(.reader-view) { overflow: hidden; }
 }
 @media (hover: none) {
   .icon-button { min-height: 44px; }
+  .shelf-group .text-button { min-height: 44px; }
   .wordmark, .brand, .shelf-tabs button, .state-tabs button, .select-trigger,
   .select-options > button, .spotlight-read, .topic-chips button, .reader-comfort,
   .reader-text-options summary, label.reader-setting-row,

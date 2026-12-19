@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useShelfQuery } from '../src/composables/useShelfQuery.ts'
-import { belongsToSection, defaultShelfQuery, filterMedia, readShelfQuery, writeShelfQuery } from '../src/domain/shelf-query.ts'
+import { belongsToSection, defaultShelfQuery, filterMedia, readShelfQuery, shelfGroups, writeShelfQuery } from '../src/domain/shelf-query.ts'
 import { normalizeMedia, shelfStatuses, statusLabel } from '../src/domain/library.ts'
 
 test('链接仅省略对应字段的默认值，保留搜索词和主题原文', () => {
@@ -27,6 +27,33 @@ test('每个可保存的状态均可解析为筛选链接，札记计数和列�
   const notes = filterMedia(items, { ...defaultShelfQuery, kind: 'notes' })
   assert.deepEqual(notes, items.filter(item => belongsToSection(item, 'notes')))
   assert.deepEqual(notes.map(item => item.id), ['done'])
+})
+
+test('全部封面按分类顺序跳过空组，保留总数并按当前排序取前六项', () => {
+  const items = normalizeMedia({ items: [
+    ...Array.from({ length: 7 }, (_, index) => ({
+      id: 'movie-' + index, kind: 'movie', title: '电影', year: String(2000 + index), status: 'done',
+    })),
+    { id: 'book', kind: 'book', title: '书籍', status: 'unmarked' },
+  ] })
+  for (const sort of ['yearDesc', 'yearAsc'] as const) {
+    const filters = { ...defaultShelfQuery, sort }
+    const groups = shelfGroups(filterMedia(items, filters), filters)
+    assert.deepEqual(groups.map(group => [group.kind, group.total, group.items.length]), [['book', 1, 1], ['movie', 7, 6]])
+    assert.deepEqual(groups[1].items, filterMedia(items, { ...filters, kind: 'movie' }).slice(0, 6))
+  }
+})
+
+test('搜索、状态、主题、图文视图和单独分类均回退到完整的扁平结果', () => {
+  const items = normalizeMedia({ items: Array.from({ length: 7 }, (_, index) => ({
+    id: 'tv-' + index, kind: 'tv', title: '剧集', status: 'done', tags: ['科学'],
+  })) })
+  for (const params of [{ q: '剧' }, { status: 'done' }, { topic: '科学' }, { view: 'list' }, { kind: 'tv' }]) {
+    const filters = readShelfQuery(params)
+    const filtered = filterMedia(items, filters)
+    assert.deepEqual(shelfGroups(filtered, filters), [])
+    assert.equal(filtered.length, 7)
+  }
 })
 
 test('同时更新控件、同页跳转和历史返回均从已生效的路由读取筛选', async () => {
