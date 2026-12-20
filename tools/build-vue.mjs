@@ -51,7 +51,19 @@ for (const folder of ['', 'cmaps', 'standard_fonts', 'wasm']) {
 const htmlPath = path.join(destination, 'index.html')
 fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8').replaceAll(siteConfig.defaultOrigin, origin.href))
 fs.writeFileSync(path.join(destination, 'CNAME'), origin.hostname + '\n')
-fs.writeFileSync(path.join(destination, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${origin.href}sitemap.xml\n`)
+fs.writeFileSync(
+  path.join(destination, 'robots.txt'),
+  [
+    'User-agent: ClaudeBot', 'Disallow: /', '',
+    'User-agent: Claude-SearchBot', 'Disallow: /', '',
+    'User-agent: Claude-User', 'Disallow: /', '',
+    'User-agent: Claude-Web', 'Disallow: /', '',
+    'User-agent: anthropic-ai', 'Disallow: /', '',
+    'User-agent: *', 'Allow: /', '',
+    `Sitemap: ${origin.href}sitemap.xml`,
+    '',
+  ].join('\n'),
+)
 fs.writeFileSync(path.join(destination, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin.href}</loc></url></urlset>\n`)
 const files = fs.readdirSync(destination, { recursive: true }).filter(name => fs.statSync(path.join(destination, name)).isFile())
 assertNoPrivateOutput(files)
