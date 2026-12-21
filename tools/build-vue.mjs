@@ -51,6 +51,7 @@ for (const folder of ['', 'cmaps', 'standard_fonts', 'wasm']) {
 const htmlPath = path.join(destination, 'index.html')
 fs.writeFileSync(htmlPath, fs.readFileSync(htmlPath, 'utf8').replaceAll(siteConfig.defaultOrigin, origin.href))
 fs.writeFileSync(path.join(destination, 'CNAME'), origin.hostname + '\n')
+fs.copyFileSync(path.join(root, 'src/icon.svg'), path.join(destination, 'favicon.svg'))
 fs.writeFileSync(
   path.join(destination, 'robots.txt'),
   [

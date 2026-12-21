@@ -252,8 +252,6 @@ button, a { touch-action: manipulation; }
 .card-cover-button .cover-art { filter: drop-shadow(4px 9px 7px #17202d23); transition: transform .4s var(--ease), filter .4s; transform-origin: left center; }
 .card-cover-button:hover .cover-art { transform: translateY(-6px) rotateY(-8deg); filter: drop-shadow(8px 14px 10px #17202d30); }
 .cover-art--fallback { padding: 15px; border-radius: 4px; gap: 12px; text-align: center; color: var(--accent); background: var(--accent-soft); }
-.cover-open { position: absolute; right: 2px; bottom: 8px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--accent); background: var(--surface); opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .3s var(--ease); }
-.card-cover-button:hover .cover-open, .card-cover-button:focus-visible .cover-open { opacity: 1; transform: none; }
 .card-copy { padding: 10px 5px 0; text-align: center; }
 .card-year { margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .card-title-line { display: flex; align-items: center; justify-content: center; gap: 7px; }

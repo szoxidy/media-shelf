@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Star, ArrowUpRight, MessageSquareText } from 'lucide-vue-next'
+import { Star, MessageSquareText } from 'lucide-vue-next'
 import { statusIcons } from './status-icons.ts'
 import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'
@@ -14,7 +14,6 @@ defineEmits<{ open: [item: MediaItem] }>()
   <article class="media-card" :class="{ 'media-card--list': view === 'list' }">
     <button class="card-cover-button" :aria-label="`查看《${item.title}》`" @click="$emit('open', item)">
       <CoverImage :item="item" />
-      <span class="cover-open" aria-hidden="true"><ArrowUpRight :size="19" /></span>
     </button>
     <div class="card-copy">
       <div class="card-title-line"><button class="card-title" :title="item.subtitle" @click="$emit('open', item)">{{ item.title }}</button><span v-if="item.score !== undefined" class="card-score"><Star :size="12" fill="currentColor" />{{ item.score.toFixed(1) }}</span></div>

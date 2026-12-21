@@ -17,7 +17,7 @@ const ALLOWED_DIST_PATTERNS = [
   /^assets\/pdf\/wasm\/[\w.+-]+\.(wasm|js)$/,
   /^assets\/pdf\/licenses\/[\w.+-]+\.txt$/,
   PUBLIC_RELEASE_COVER_PATTERN,
-  /^(index\.html|CNAME|robots\.txt|sitemap\.xml)$/,
+  /^(index\.html|CNAME|robots\.txt|sitemap\.xml|favicon\.svg)$/,
 ]
 
 function toPosixPath(value: string) {
