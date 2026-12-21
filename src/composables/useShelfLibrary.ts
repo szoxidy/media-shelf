@@ -2,10 +2,10 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import type { Ref } from 'vue'
 import { bookCatalog, exampleItems, publicItems } from '../catalog.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
-import { createUserEntry, mergeShelfCollection, parseImportedCollection } from '../domain/library.ts'
+import { createUserEntry, mergeShelfCollection, parseImportedCollection, safeCoverUrl } from '../domain/library.ts'
 import type { MediaItem, PersonalRecord, UserEntryDraft } from '../domain/library.ts'
 import { deletePersonalRecord, listPersonalRecords, savePersonalRecord } from '../storage/personal-records.ts'
-import { listPrivateBookMetadata } from '../storage/private-books.ts'
+import { backfillPrivateBookMetadata, listPrivateBookMetadata, reextractPrivateBookMetadata, updatePrivateBookMetadata } from '../storage/private-books.ts'
 import { deleteUserEntry, listUserEntries, saveUserEntries, saveUserEntry } from '../storage/user-entries.ts'
 
 export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) => void) {
@@ -66,6 +66,48 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     } catch {
       // Keep existing list if storage is transiently unavailable.
     }
+  }
+
+  function privateBookFor(itemId: string) {
+    const id = merged.value.privateBookFiles.get(itemId)
+    return id ? privateBooks.value.find(book => book.id === id) : undefined
+  }
+
+  async function updateItemInfo(id: string, patch: Partial<MediaItem>) {
+    saveError.value = ''
+    if (patch.cover && !safeCoverUrl(patch.cover)) throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
+    const privateId = privateBookIdFor(id)
+    if (privateId) {
+      await updatePrivateBookMetadata(privateId, {
+        title: patch.title,
+        subtitle: patch.subtitle,
+        creator: patch.creator,
+        publisher: patch.publisher,
+        year: patch.year,
+        summary: patch.summary,
+        cover: patch.cover,
+        tags: patch.tags,
+      })
+      await refreshPrivateBooks()
+      onNotice('已更新作品信息')
+      return
+    }
+    const entry = userEntries.value.find(value => value.id === id)
+    if (!entry) throw Error('这条作品已不在本机书架，请刷新后重试。')
+    const updated = { ...entry, ...patch, title: patch.title?.trim() || entry.title, tags: patch.tags || entry.tags }
+    await saveUserEntry(updated)
+    if (active) {
+      userEntries.value = userEntries.value.map(value => value.id === id ? updated : value)
+      onNotice('已更新作品信息')
+    }
+  }
+
+  async function reextractBook(id: string) {
+    const privateId = privateBookIdFor(id)
+    if (!privateId) throw Error('只有本机导入电子书可以重新识别。')
+    await reextractPrivateBookMetadata(privateId)
+    await refreshPrivateBooks()
+    onNotice('已重新识别电子书信息')
   }
 
   async function removeRecord(id: string) {
@@ -158,6 +200,9 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
       records.value = Object.fromEntries(loadedRecords.filter(record => !record.id.startsWith('example-')).map(record => [record.id, record]))
       userEntries.value = loadedEntries
       privateBooks.value = loadedBooks
+      void backfillPrivateBookMetadata(loadedBooks, updated => {
+        privateBooks.value = privateBooks.value.map(book => book.id === updated.id ? updated : book)
+      })
     } catch {
       if (active) onNotice('本机存储暂时不可用')
     }
@@ -175,6 +220,7 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     userEntryIds,
     hiddenStarterKinds,
     privateBookIdFor,
+    privateBookFor,
     saveError,
     exportHref,
     saveRecord,
@@ -184,5 +230,7 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     removeEntry,
     refreshPrivateBooks,
     clearSaveError,
+    updateItemInfo,
+    reextractBook,
   }
 }

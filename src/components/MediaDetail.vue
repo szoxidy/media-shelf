@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookOpen, ExternalLink, PencilLine, Save, Star, Trash2 } from 'lucide-vue-next'
+import { BookOpen, ExternalLink, PencilLine, RefreshCw, Save, Star, Trash2 } from 'lucide-vue-next'
 import BaseDialog from './BaseDialog.vue'
 import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'
@@ -8,19 +8,73 @@ import SelectMenu from './SelectMenu.vue'
 import RatingInput from './RatingInput.vue'
 import { isScore, kindLabels, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
 import { localDay } from '../domain/reading.ts'
+import { compressImageFile } from '../infrastructure/image-compression.ts'
+import type { PrivateBook } from '../domain/ebook-file.ts'
 import type { MediaItem, PersonalRecord, ShelfStatus } from '../domain/library.ts'
-const props = defineProps<{ item: MediaItem | null; local?: boolean; userCreated?: boolean; demo?: boolean; saveError?: string }>()
-const emit = defineEmits<{ close: []; private: [item: MediaItem]; save: [record: PersonalRecord]; reset: [id: string]; removeEntry: [id: string] }>()
+const props = defineProps<{ item: MediaItem | null; local?: boolean; userCreated?: boolean; privateBook?: PrivateBook; demo?: boolean; saveError?: string }>()
+const emit = defineEmits<{ close: []; private: [item: MediaItem]; save: [record: PersonalRecord]; reset: [id: string]; removeEntry: [id: string]; updateInfo: [patch: Partial<MediaItem>]; reextract: [] }>()
 const editing = ref(false)
+const infoEditing = ref(false)
+const infoError = ref('')
 const draft = ref({ status: 'unmarked' as ShelfStatus, review: '', score: '', spoiler: false })
-watch(() => props.item, item => { editing.value = false; draft.value = { status: item?.status || 'unmarked', review: item?.review || '', score: item?.score === undefined ? '' : String(item.score), spoiler: item?.spoiler || false } })
+const infoDraft = ref({ title: '', subtitle: '', creator: '', publisher: '', year: '', tags: '', cover: '', summary: '' })
+function syncInfoDraft(item: MediaItem | null) {
+  infoError.value = ''
+  infoDraft.value = {
+    title: item?.title || '',
+    subtitle: item?.subtitle || '',
+    creator: item?.creator || '',
+    publisher: item?.publisher || '',
+    year: item?.year || '',
+    tags: item?.tags.join(' ') || '',
+    cover: item?.cover || '',
+    summary: item?.summary || '',
+  }
+}
+watch(() => props.item, (item, previous) => {
+  if (item?.id !== previous?.id) {
+    editing.value = false
+    infoEditing.value = false
+  }
+  draft.value = { status: item?.status || 'unmarked', review: item?.review || '', score: item?.score === undefined ? '' : String(item.score), spoiler: item?.spoiler || false }
+  syncInfoDraft(item)
+}, { immediate: true })
 const statuses = computed(() => shelfStatuses.map(value => ({ value, label: statusLabel({ kind: props.item?.kind || 'book', status: value }) })))
+const canEditInfo = computed(() => !props.demo && (!!props.userCreated || !!props.privateBook))
+function toggleInfoEditing() {
+  infoEditing.value = !infoEditing.value
+  if (infoEditing.value) syncInfoDraft(props.item)
+}
 function save() {
   if (!props.item) return
   const score = draft.value.score === '' ? undefined : Number(draft.value.score)
   if (score !== undefined && !isScore(score)) return
   const date = localDay(Date.now())
   emit('save', { id: props.item.id, status: draft.value.status, review: draft.value.review.trim(), score, spoiler: draft.value.spoiler, date })
+}
+async function pickInfoCover(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  infoError.value = ''
+  try { infoDraft.value.cover = await compressImageFile(file) }
+  catch (cause) { infoError.value = cause instanceof Error ? cause.message : '图片处理失败，请重试。' }
+}
+function saveInfo() {
+  if (!props.item || !infoDraft.value.title.trim()) return
+  infoError.value = ''
+  emit('updateInfo', {
+    title: infoDraft.value.title.trim(),
+    subtitle: infoDraft.value.subtitle.trim() || undefined,
+    creator: infoDraft.value.creator.trim() || undefined,
+    publisher: infoDraft.value.publisher.trim() || undefined,
+    year: infoDraft.value.year.trim() || undefined,
+    tags: infoDraft.value.tags.split(/[、,，/\s]+/).map(tag => tag.trim()).filter(Boolean),
+    cover: infoDraft.value.cover.trim() || undefined,
+    summary: infoDraft.value.summary.trim() || undefined,
+  })
+  infoEditing.value = false
 }
 </script>
 <template>
@@ -39,8 +93,23 @@ function save() {
         <p v-if="item.publisher || item.year" class="detail-publication">{{ [item.publisher, item.year].filter(Boolean).join(' / ') }}</p>
         <div class="detail-state"><span class="status-label" :class="`status-label--${item.status}`">{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span></div>
         <div v-if="item.tags.length" class="detail-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
+        <div v-if="canEditInfo" class="detail-info-actions"><button class="text-button" type="button" @click="toggleInfoEditing"><PencilLine :size="14" />{{ infoEditing ? '收起编辑' : '编辑信息' }}</button><button v-if="privateBook" class="text-button" type="button" @click="emit('reextract')"><RefreshCw :size="14" />重新识别</button></div>
         </header>
         <div class="detail-body">
+        <Transition name="record-editor">
+          <form v-if="infoEditing" class="record-form detail-info-form" @submit.prevent="saveInfo">
+            <label class="record-form__full"><span>名称</span><input v-model="infoDraft.title" type="text" required maxlength="160"></label>
+            <label><span>副标题</span><input v-model="infoDraft.subtitle" type="text" maxlength="160"></label>
+            <label><span>{{ item.kind === 'book' ? '作者' : '导演' }}</span><input v-model="infoDraft.creator" type="text" maxlength="120"></label>
+            <label><span>出版社</span><input v-model="infoDraft.publisher" type="text" maxlength="120"></label>
+            <label><span>年份</span><input v-model="infoDraft.year" type="text" maxlength="20"></label>
+            <label class="record-form__full"><span>标签</span><input v-model="infoDraft.tags" type="text" maxlength="180" placeholder="空格或顿号分隔"></label>
+            <div class="record-field record-form__full"><span>封面</span><div class="cover-input-row"><input v-model="infoDraft.cover" type="text" placeholder="粘贴 HTTPS 链接，或右侧选图"><label class="button button--small cover-upload-btn">选图<input type="file" accept="image/png,image/jpeg,image/webp" class="file-input" @change="pickInfoCover"></label><button class="button button--small" type="button" @click="infoDraft.cover = ''">清除</button></div></div>
+            <label class="record-form__full"><span>简介</span><textarea v-model="infoDraft.summary" rows="4" maxlength="1200"></textarea></label>
+            <p v-if="infoError" class="form-error record-form__full" role="alert">{{ infoError }}</p>
+            <div class="record-form__footer"><small>信息仅保存于本机浏览器</small><button class="button button--primary" type="submit"><Save :size="15" />保存信息</button></div>
+          </form>
+        </Transition>
         <section v-if="item.summary" class="detail-section"><h3>简介</h3><p>{{ item.summary }}</p></section>
         <section class="detail-section detail-review"><div class="section-heading"><h3>{{ item.kind === 'book' ? '札记' : '感想' }}</h3><button class="text-button" @click="editing = !editing"><PencilLine :size="14" />{{ editing ? '收起' : '写感想' }}</button></div>
           <Transition name="record-editor" mode="out-in">

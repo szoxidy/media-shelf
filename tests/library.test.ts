@@ -196,6 +196,21 @@ test('按分类隐藏公开示意：任一分类导入至少 1 条后仅隐藏�
   assert.ok(withTv.items.every(item => item.id !== 'public-tv-1'))
   assert.throws(() => parseImportedCollection([{ kind: 'movie', title: '坏封面', cover: 'javascript:alert(1)' }]), /封面地址无效/)
 })
+
+test('书架合并优先展示本机电子书的元数据', () => {
+  const book: PrivateBook = { id: 'metadata-book-123456', filename: '脏文件名.epub', format: 'epub', size: 12, blob: new Blob(), addedAt: '2026-12-15', entryId: null, trashed: false, metadata: {
+    title: '合成元数据标题', subtitle: '合成副标题', creator: '合成作者', publisher: '合成出版社', year: '2024', cover: 'data:image/jpeg;base64,AA==', summary: '合成简介', tags: ['合成'], extractedVersion: 1,
+  } }
+  const merged = mergeShelfCollection([], [], [book], {})
+  assert.equal(merged.items[0].kind, 'book')
+  assert.equal(merged.items[0].title, '合成元数据标题')
+  assert.equal(merged.items[0].subtitle, '合成副标题')
+  assert.equal(merged.items[0].creator, '合成作者')
+  assert.equal(merged.items[0].publisher, '合成出版社')
+  assert.equal(merged.items[0].year, '2024')
+  assert.equal(merged.items[0].cover, 'data:image/jpeg;base64,AA==')
+  assert.deepEqual(merged.items[0].tags, ['合成'])
+})
 test('only declared example covers are eligible for the release build', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-example-assets-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))

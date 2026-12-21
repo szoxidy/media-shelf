@@ -17,6 +17,7 @@ import ShelfSpotlight from '../components/ShelfSpotlight.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import BaseDialog from '../components/BaseDialog.vue'
 import MediaDetail from '../components/MediaDetail.vue'
+import FileDropOverlay from '../components/FileDropOverlay.vue'
 import ReviewText from '../components/ReviewText.vue'
 import { isMediaKind, kindLabels, shelfStatuses, statusLabel } from '../domain/library.ts'
 import type { MediaItem, MediaKind, ShelfStatus } from '../domain/library.ts'
@@ -28,6 +29,8 @@ import type { FeaturedTopicName, ShelfSection } from '../domain/shelf-query.ts'
 import { statusIcons } from '../components/status-icons.ts'
 import { dailySpotlight } from '../domain/spotlight.ts'
 import { siteConfig } from '../config/site.ts'
+import { filterEbookFiles, useFileDrop } from '../composables/useFileDrop.ts'
+import { importPrivateBook } from '../storage/private-books.ts'
 
 const router = useRouter()
 const { dark, toggleTheme } = useTheme()
@@ -38,8 +41,8 @@ const demoMode = computed(() => filters.value.demo)
 const libraryTitle = ref<HTMLHeadingElement>()
 const archiveOpen = ref(false)
 const {
-  items, records, archivedRecords, userEntryIds, privateBookIdFor,
-  saveError, exportHref, saveRecord, removeRecord, addEntry, importEntries, removeEntry, clearSaveError,
+  items, records, archivedRecords, userEntryIds, privateBookIdFor, privateBookFor,
+  saveError, exportHref, saveRecord, removeRecord, addEntry, importEntries, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook,
 } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
@@ -52,6 +55,7 @@ const entryDraft = ref({
   title: '',
   subtitle: '',
   creator: '',
+  publisher: '',
   year: '',
   status: 'unmarked' as ShelfStatus,
   tags: '',
@@ -125,11 +129,21 @@ function openPrivate(item?: MediaItem) {
   }
   void router.push({ name: 'library', query: item ? { entry: item.id } : {} })
 }
+async function saveItemInfo(patch: Partial<MediaItem>) {
+  if (!selected.value) return
+  try { await updateItemInfo(selected.value.id, patch) }
+  catch (cause) { notify(cause instanceof Error ? cause.message : '信息保存失败，请重试。') }
+}
+async function reextractSelectedBook() {
+  if (!selected.value) return
+  try { await reextractBook(selected.value.id) }
+  catch (cause) { notify(cause instanceof Error ? cause.message : '重新识别失败，请重试。') }
+}
 function openAddDialog() {
   toolsPanel.value?.hidePopover()
   addError.value = ''
   const defaultKind = isMediaKind(filters.value.kind) ? filters.value.kind : 'book'
-  entryDraft.value = { kind: defaultKind, title: '', subtitle: '', creator: '', year: '', status: 'unmarked', tags: '', cover: '', summary: '' }
+  entryDraft.value = { kind: defaultKind, title: '', subtitle: '', creator: '', publisher: '', year: '', status: 'unmarked', tags: '', cover: '', summary: '' }
   addOpen.value = true
 }
 function pickCoverFile(event: Event) {
@@ -163,6 +177,7 @@ async function submitEntry() {
       title: entryDraft.value.title,
       subtitle: entryDraft.value.subtitle,
       creator: entryDraft.value.creator,
+      publisher: entryDraft.value.publisher,
       year: entryDraft.value.year,
       status: entryDraft.value.status,
       tags: entryDraft.value.tags.split(/[、,，/\s]+/).filter(Boolean),
@@ -190,6 +205,28 @@ async function handleImportCollection(event: Event) {
     notify(cause instanceof Error ? cause.message : '导入清单失败，请检查 JSON 格式')
   }
 }
+async function handleEbookDrop(files: File[]) {
+  if (demoMode.value) return
+  const result = filterEbookFiles(files)
+  if (result.rejected.length) notify(`不支持 ${result.rejected.map(file => file.name).join('、')}，仅支持 EPUB / PDF。`)
+  if (!result.accepted.length) return
+  let imported = 0
+  let duplicates = 0
+  const errors: string[] = []
+  for (const file of result.accepted) {
+    try {
+      const outcome = await importPrivateBook(file)
+      imported++
+      duplicates += Number(outcome.duplicate)
+    } catch (cause) {
+      errors.push(`${file.name}：${cause instanceof Error ? cause.message : '导入失败'}`)
+    }
+  }
+  await refreshPrivateBooks()
+  const detail = duplicates ? `，${duplicates} 本已在书架` : ''
+  notify(`已导入 ${imported} 本电子书${detail}${errors.length ? `。${errors.join('；')}` : ''}`)
+}
+const { isDragging, dragEnter, dragOver, dragLeave, drop } = useFileDrop(handleEbookDrop)
 async function handleRemoveEntry(id: string) {
   await removeEntry(id)
   if (selectedId.value === id) selectedId.value = null
@@ -227,7 +264,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }">
+  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }" @dragenter="!demoMode && dragEnter($event)" @dragover="!demoMode && dragOver($event)" @dragleave="!demoMode && dragLeave($event)" @drop="!demoMode && drop($event)">
     <Transition name="scrim">
       <button v-if="sidebarOpen" class="sidebar-scrim" aria-label="关闭导航" @click="sidebarOpen = false"></button>
     </Transition>
@@ -353,7 +390,7 @@ onBeforeUnmount(() => {
       </div>
     </main>
 
-    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :user-created="!!(selected && userEntryIds.has(selected.id))" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" @remove-entry="handleRemoveEntry" />
+    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :user-created="!!(selected && userEntryIds.has(selected.id))" :private-book="selected ? privateBookFor(selected.id) : undefined" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" @remove-entry="handleRemoveEntry" @update-info="saveItemInfo" @reextract="reextractSelectedBook" />
     <BaseDialog :open="addOpen" title="添加书影音" @close="addOpen = false">
       <div class="add-entry-dialog">
         <h2>添加书影音</h2>
@@ -362,6 +399,7 @@ onBeforeUnmount(() => {
           <div class="record-field"><span>状态</span><SelectMenu v-model="entryDraft.status" label="阅读 / 观看状态" :options="draftStatuses" /></div>
           <label class="record-form__full"><span>名称</span><input v-model="entryDraft.title" type="text" required maxlength="120" placeholder="例如：活着 / 盗梦空间 / 绝命毒师"></label>
           <label><span>作者 / 导演</span><input v-model="entryDraft.creator" type="text" maxlength="80" placeholder="可选"></label>
+          <label><span>出版社</span><input v-model="entryDraft.publisher" type="text" maxlength="120" placeholder="可选"></label>
           <label><span>年份</span><input v-model="entryDraft.year" type="text" maxlength="20" placeholder="例如：2023 或 2012–2019"></label>
           <label class="record-form__full"><span>标签</span><input v-model="entryDraft.tags" type="text" maxlength="120" placeholder="空格或顿号分隔，如：科幻 悬疑"></label>
           <div class="record-field record-form__full">
@@ -403,5 +441,6 @@ onBeforeUnmount(() => {
       </div>
     </BaseDialog>
     <Transition name="toast"><div v-if="toast" class="toast" role="status"><Check :size="17" />{{ toast }}</div></Transition>
+    <FileDropOverlay :open="isDragging && !demoMode" />
   </div>
 </template>

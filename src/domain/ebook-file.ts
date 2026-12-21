@@ -1,5 +1,17 @@
 export type EbookFormat = 'pdf' | 'epub'
 
+export interface PrivateBookMetadata {
+  title?: string
+  subtitle?: string
+  creator?: string
+  publisher?: string
+  year?: string
+  summary?: string
+  cover?: string
+  tags?: string[]
+  extractedVersion?: number
+}
+
 export interface PrivateBook {
   id: string
   filename: string
@@ -9,6 +21,7 @@ export interface PrivateBook {
   addedAt: string
   entryId: string | null
   trashed: boolean
+  metadata?: PrivateBookMetadata
 }
 
 export const maxFileBytes = 100 * 1024 * 1024

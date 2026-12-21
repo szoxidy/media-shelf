@@ -1,5 +1,6 @@
 import type { MediaItem } from './library.ts'
 import type { PrivateBook } from './ebook-file.ts'
+import { privateBookEntryId } from './library.ts'
 
 export const normalizeBookText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
@@ -49,9 +50,24 @@ export function createBookCatalog(items: MediaItem[]) {
         if (candidates.length === 1) item = candidates[0].item
       }
     }
+    const metadata = book.metadata
+    const fallbackTitle = metadata?.title || sharedTitle || book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim()
+    const displayItem = metadata
+      ? {
+          ...(item || { id: privateBookEntryId(book.id), kind: 'book' as const, status: 'unmarked' as const, tags: [] }),
+          title: metadata.title || item?.title || fallbackTitle,
+          subtitle: metadata.subtitle || item?.subtitle,
+          creator: metadata.creator || item?.creator,
+          publisher: metadata.publisher || item?.publisher,
+          year: metadata.year || item?.year,
+          summary: metadata.summary || item?.summary,
+          cover: metadata.cover || item?.cover,
+          tags: metadata.tags || item?.tags || [],
+        } satisfies MediaItem
+      : item
     return {
-      book, item,
-      title: item?.title ?? sharedTitle ?? book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim(),
+      book, item: displayItem,
+      title: displayItem?.title ?? fallbackTitle,
       edition: item && editionLabel(item, book.filename),
     }
   }

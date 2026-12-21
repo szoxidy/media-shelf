@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed } from '../src/storage/private-books.ts'
+import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../src/storage/private-books.ts'
 
 test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
   const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
@@ -41,4 +41,22 @@ test('同时导入相同文件只有一次新增，普通导入保留显式关�
   assert.equal(imports[0].item.id, imports[1].item.id)
   assert.equal(imports[0].item.addedAt, imports[1].item.addedAt)
   assert.equal((await getPrivateBook(imports[0].item.id))?.entryId, 'linked-entry')
+})
+
+test('作品信息编辑会写回 IndexedDB 元数据，并保留原电子书 Blob', async () => {
+  const file = new File(['%PDF-1.4\n元数据编辑回归'], '编辑前文件.pdf')
+  const { item } = await importPrivateBook(file)
+  await updatePrivateBookMetadata(item.id, {
+    title: '编辑后的合成标题',
+    subtitle: '副标题',
+    creator: '合成作者',
+    publisher: '合成出版社',
+    year: '2024',
+    tags: ['阅读', '回归'],
+    summary: '一段合成简介',
+  })
+  const current = await getPrivateBook(item.id)
+  assert.equal(current?.metadata?.title, '编辑后的合成标题')
+  assert.deepEqual(current?.metadata?.tags, ['阅读', '回归'])
+  assert.equal(await current?.blob.text(), await file.text())
 })

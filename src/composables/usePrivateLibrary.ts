@@ -1,6 +1,7 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { PrivateBook } from '../domain/ebook-file.ts'
-import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed } from '../storage/private-books.ts'
+import { backfillPrivateBookMetadata, getPrivateBook, importPrivateBook, listPrivateBookMetadata, reextractPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../storage/private-books.ts'
+import type { PrivateBookMetadata } from '../domain/ebook-file.ts'
 
 export function usePrivateLibrary() {
   const books = shallowRef<PrivateBook[]>([])
@@ -15,6 +16,20 @@ export function usePrivateLibrary() {
     if (!active) return
     books.value = list
     loaded.value = true
+  }
+
+  async function updateMetadata(book: PrivateBook, patch: Partial<PrivateBookMetadata>) {
+    await updatePrivateBookMetadata(book.id, patch)
+    await refresh()
+    message.value = '已更新作品信息'
+    error.value = false
+  }
+
+  async function reextract(book: PrivateBook) {
+    await reextractPrivateBookMetadata(book.id)
+    await refresh()
+    message.value = '已重新识别电子书信息'
+    error.value = false
   }
 
   async function importFiles(files: File[], associatedEntryId?: string) {
@@ -77,7 +92,18 @@ export function usePrivateLibrary() {
     }
   })
 
+  onMounted(async () => {
+    try {
+      const current = await listPrivateBookMetadata()
+      void backfillPrivateBookMetadata(current, updated => {
+        books.value = books.value.map(book => book.id === updated.id ? updated : book)
+      })
+    } catch {
+      // The initial refresh already reports storage failures to the user.
+    }
+  })
+
   onBeforeUnmount(() => { active = false })
 
-  return { books, loaded, busy, error, message, importFiles, downloadBook, toggleTrashed }
+  return { books, loaded, busy, error, message, importFiles, downloadBook, toggleTrashed, updateMetadata, reextract }
 }

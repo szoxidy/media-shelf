@@ -251,7 +251,9 @@ button, a { touch-action: manipulation; }
 .card-cover-button .cover-art { height: auto; aspect-ratio: 7 / 10; }
 .card-cover-button .cover-art { filter: drop-shadow(4px 9px 7px #17202d23); transition: transform .4s var(--ease), filter .4s; transform-origin: left center; }
 .card-cover-button:hover .cover-art { transform: translateY(-6px) rotateY(-8deg); filter: drop-shadow(8px 14px 10px #17202d30); }
-.cover-art--fallback { padding: 15px; border-radius: 4px; gap: 12px; text-align: center; color: var(--accent); background: var(--accent-soft); }
+.cover-art--fallback { container-type: inline-size; justify-content: center; gap: 8px; padding: 12%; border-radius: 4px; text-align: center; color: var(--accent); background: var(--accent-soft); overflow: hidden; overflow-wrap: anywhere; }
+.cover-fallback-title { display: -webkit-box; width: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; font: 600 clamp(11px, 7cqw, 18px)/1.35 Georgia, 'Songti SC', SimSun, serif; }
+.cover-fallback-author { display: -webkit-box; width: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 1; color: var(--muted); font-size: clamp(9px, 4.5cqw, 12px); line-height: 1.35; }
 .card-copy { padding: 10px 5px 0; text-align: center; }
 .card-year { margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .card-title-line { display: flex; align-items: center; justify-content: center; gap: 7px; }
@@ -350,6 +352,8 @@ button, a { touch-action: manipulation; }
 .review-empty { display: flex; align-items: center; gap: 10px; padding: 15px 0; color: var(--muted); }
 .review-empty p { line-height: 1.8; }
 .record-form { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+.detail-info-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 12px; }
+.detail-info-form { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); }
 .record-form label, .record-field { min-width: 0; color: var(--subtle); }
 .record-field { display: grid; align-content: start; gap: 7px; }
 .record-form label > span { color: var(--muted); }
@@ -587,6 +591,13 @@ body:has(.reader-view) { overflow: hidden; }
 .toast { position: fixed; z-index: 100; bottom: 25px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; max-width: calc(100vw - 32px); padding: 13px 20px; border: 1px solid var(--line); border-radius: 13px; color: var(--accent); background: var(--surface); box-shadow: var(--shadow); line-height: 1.8; }
 .toast-enter-active, .toast-leave-active, .scrim-enter-active, .scrim-leave-active { transition: opacity .2s; }
 .toast-enter-from, .toast-leave-to, .scrim-enter-from, .scrim-leave-to { opacity: 0; }
+.file-drop-overlay { position: fixed; z-index: 90; inset: 0; display: grid; place-items: center; padding: 24px; color: var(--ink); background: #f8f7f1a8; -webkit-backdrop-filter: blur(7px); backdrop-filter: blur(7px); pointer-events: none; }
+[data-theme='dark'] .file-drop-overlay { background: #1c1c1fb8; }
+.file-drop-card { display: grid; justify-items: center; gap: 10px; width: min(420px, 100%); padding: 34px 28px; border: 1px dashed var(--accent); border-radius: var(--radius-panel); color: var(--accent); background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: var(--shadow); text-align: center; }
+.file-drop-card strong { font-size: 16px; font-weight: 500; }
+.file-drop-card small { color: var(--muted); font-size: 12px; }
+.file-drop-enter-active, .file-drop-leave-active { transition: opacity .16s; }
+.file-drop-enter-from, .file-drop-leave-to { opacity: 0; }
 .theme-icon-enter-active, .theme-icon-leave-active { transition: transform .2s, opacity .15s; }
 .theme-icon-enter-from { transform: rotate(-70deg) scale(.7); opacity: 0; }
 .theme-icon-leave-to { transform: rotate(70deg) scale(.7); opacity: 0; }
@@ -687,11 +698,9 @@ body:has(.reader-view) { overflow: hidden; }
   .sidebar-scrim { display: block; position: fixed; inset: 0; z-index: 35; width: 100%; height: 100%; background: var(--overlay); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
   body:has(.sidebar-scrim) { overflow: hidden; }
 }
-@media (width < 900px) {
-  .shelf-group .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-@media (max-width: 800px) {
-  .private-books-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 899px) {
+  .reader-settings { max-height: min(calc(100% - 92px), calc(100dvh - 132px)); }
+  .reader-toc { max-height: min(620px, calc(100dvh - 132px)); }
 }
 @media (max-width: 760px) {
   .spotlight-book { width: 136px; height: 194px; transform: translateX(calc(-50% + var(--offset) * min(104px, 14.5vw))) translateY(calc(var(--distance) * 10px)) rotateY(calc(var(--offset) * -25deg)) rotateZ(calc(var(--offset) * 3deg)) scale(calc(1 - var(--distance) * .1)); }
@@ -760,7 +769,6 @@ body:has(.reader-view) { overflow: hidden; }
   .topic-chips button { min-height: 36px; padding-inline: 9px; }
   .shelf-group { padding-top: 6px; }
   .shelf-group + .shelf-group { margin-top: 20px; }
-  .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 12px; }
   .card-cover-button { padding: 7px 3px 9px; }
   .card-copy { padding-top: 7px; }
   .media-grid--list { grid-template-columns: 1fr; gap: 0; }
@@ -794,7 +802,6 @@ body:has(.reader-view) { overflow: hidden; }
   .private-search-row { flex-wrap: nowrap; }
   .private-search-row .search-field { min-width: 0; }
   .private-search-row input { width: 100%; }
-  .private-books-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 12px; }
   .private-cover { height: 136px; padding: 4px; }
   .private-file-cover { width: 82px; max-width: 100%; height: 124px; }
   .private-file-cover > svg { width: 23px; height: 23px; }
@@ -834,7 +841,6 @@ body:has(.reader-view) { overflow: hidden; }
   .library-search-sort .search-field input { width: clamp(72px, 20vw, 180px); }
 }
 @media (max-width: 360px) {
-  .media-grid:not(.media-grid--list), .private-books-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .page-content { padding-inline: max(15px, env(safe-area-inset-left)) max(15px, env(safe-area-inset-right)); }
   .wordmark { font-size: 15px; }
   .topbar-identity { gap: 3px; }
@@ -842,13 +848,45 @@ body:has(.reader-view) { overflow: hidden; }
   .state-tabs button { padding-inline: 6px; }
   .state-tabs button > svg { width: 12px; }
 }
+@media (min-width: 1024px) {
+  .media-grid:not(.media-grid--list) { grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); }
+  .shelf-group .media-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .private-books-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) and (max-width: 1180px) {
+  .page-content { padding-inline: max(30px, env(safe-area-inset-left)) max(30px, env(safe-area-inset-right)); }
+  .shelf-group .media-grid { gap: 24px 18px; }
+}
+@media (min-width: 700px) and (max-width: 1023px) {
+  .media-grid:not(.media-grid--list) { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 18px; }
+  .shelf-group .media-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 18px; }
+  .private-books-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 18px; }
+  .card-cover-button { padding: 8px 6px 11px; }
+}
+@media (min-width: 361px) and (max-width: 699px) {
+  .shelf-group .media-grid, .media-grid:not(.media-grid--list), .private-books-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .media-grid, .private-books-grid { gap: 24px 12px; }
+}
+@media (max-width: 360px) {
+  .shelf-group .media-grid, .media-grid:not(.media-grid--list), .private-books-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .media-grid, .private-books-grid { gap: 24px 12px; }
+}
+@media (max-height: 760px) {
+  .reader-view { padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .reader-heading { min-height: 44px; }
+  .reader-stage { margin-top: 2px; }
+  .reader-bottom-bar { min-height: calc(54px + env(safe-area-inset-bottom)); }
+  .reader-settings, .reader-toc { bottom: calc(62px + env(safe-area-inset-bottom)); }
+  .reader-settings { width: min(390px, calc(100% - 24px)); max-height: min(560px, calc(100dvh - 132px)); }
+  .reader-toc { max-height: min(620px, calc(100dvh - 132px)); }
+}
 @media (hover: none) {
   .icon-button { min-height: 44px; }
   .shelf-group .text-button { min-height: 44px; }
   .wordmark, .brand, .shelf-tabs button, .state-tabs button, .select-trigger,
   .select-options > button, .spotlight-read, .topic-chips button, .reader-comfort,
   .reader-text-options summary, label.reader-setting-row,
-  .checkbox-label, .journal-day-heading input, .detail-review .text-button, .detail-links a { min-height: 44px; }
+  .checkbox-label, .journal-day-heading input, .detail-review .text-button, .detail-info-actions .text-button, .detail-links a { min-height: 44px; }
   .topic-chips .clear-filters { min-width: 44px; }
   .dialog-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .sidebar-heading > .icon-button,
@@ -857,7 +895,6 @@ body:has(.reader-view) { overflow: hidden; }
   .topbar-actions > .icon-button { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .journal-year .icon-button { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .journal-footer > button { min-height: 44px; }
-  .cover-open { opacity: .7; transform: none; }
   .private-book-actions .icon-button { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
   .reader-range input, .reader-range { height: 44px; }
   .reader-segments button { min-height: 40px; }

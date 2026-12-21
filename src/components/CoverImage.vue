@@ -27,6 +27,6 @@ watch(cover, () => { failed.value = false })
       <div class="cover-text-cover__meta"><span>{{ item.year }}</span><span>{{ item.creator }}</span></div>
       <div class="cover-text-cover__tags">{{ item.tags.slice(0, 3).join(' / ') }}</div>
     </template>
-    <template v-else><component :is="coverIcon[item.kind]" :size="27" aria-hidden="true" /><span>{{ item.title }}</span></template>
+    <template v-else><component :is="coverIcon[item.kind]" :size="27" aria-hidden="true" /><strong class="cover-fallback-title">{{ item.title }}</strong><span v-if="item.creator" class="cover-fallback-author">{{ item.creator }}</span></template>
   </div>
 </template>

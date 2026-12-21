@@ -1,3 +1,5 @@
+import type { PrivateBookMetadata } from './ebook-file.ts'
+
 export const kindLabels = { book: '书籍', movie: '电影', tv: '剧集' } as const
 export type MediaKind = keyof typeof kindLabels
 
@@ -88,6 +90,7 @@ export interface PrivateBookSummary {
   format: 'epub' | 'pdf'
   trashed: boolean
   entryId: string | null
+  metadata?: PrivateBookMetadata
 }
 
 export interface MergedShelf {
@@ -120,29 +123,48 @@ export function mergeShelfCollection(
   const userEntryIds = new Set(userEntries.map(entry => entry.id))
   const privateBookFiles = new Map<string, string>()
   const privateBookItems: MediaItem[] = []
+  const linkedMetadata = new Map<string, PrivateBookMetadata>()
   for (const book of activePrivateBooks) {
     if (book.entryId && userEntryIds.has(book.entryId)) {
       privateBookFiles.set(book.entryId, book.id)
+      if (book.metadata) linkedMetadata.set(book.entryId, book.metadata)
       continue
     }
     const id = privateBookEntryId(book.id)
     if (privateBookFiles.has(id)) continue
     privateBookFiles.set(id, book.id)
-    const fallbackTitle = book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim() || book.filename
+    const fallbackTitle = book.metadata?.title || book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim() || book.filename
     privateBookItems.push({
       id,
       kind: 'book',
       status: 'unmarked',
-      title: resolveTitle ? resolveTitle(book) : fallbackTitle,
-      subtitle: `${book.format.toUpperCase()} · 本机电子书`,
-      tags: [],
+      title: book.metadata?.title || (resolveTitle ? resolveTitle(book) : fallbackTitle),
+      subtitle: book.metadata?.subtitle || `${book.format.toUpperCase()} · 本机电子书`,
+      creator: book.metadata?.creator,
+      publisher: book.metadata?.publisher,
+      year: book.metadata?.year,
+      cover: book.metadata?.cover,
+      summary: book.metadata?.summary,
+      tags: book.metadata?.tags || [],
     })
   }
 
   const visibleBase = baseItems.filter(item => !(isStarterItem(item) && hiddenStarterKinds.has(item.kind)))
   const items = [...userEntries, ...privateBookItems, ...visibleBase].map(item => {
+    const metadata = linkedMetadata.get(item.id)
+    const enriched = metadata ? {
+      ...item,
+      title: metadata.title || item.title,
+      subtitle: metadata.subtitle || item.subtitle,
+      creator: metadata.creator || item.creator,
+      publisher: metadata.publisher || item.publisher,
+      year: metadata.year || item.year,
+      cover: metadata.cover || item.cover,
+      summary: metadata.summary || item.summary,
+      tags: metadata.tags || item.tags,
+    } : item
     const record = records[item.id]
-    return record ? { ...item, ...record } : item
+    return record ? { ...enriched, ...record } : enriched
   })
   return { items, hiddenStarterKinds, userEntryIds, privateBookFiles }
 }
@@ -161,6 +183,7 @@ export interface UserEntryDraft {
   title: string
   subtitle?: string
   creator?: string
+  publisher?: string
   year?: string
   status?: ShelfStatus
   tags?: string[]
@@ -183,6 +206,7 @@ export function createUserEntry(draft: UserEntryDraft, takenIds = new Set<string
     title,
     subtitle: draft.subtitle?.trim() || undefined,
     creator: draft.creator?.trim() || undefined,
+    publisher: draft.publisher?.trim() || undefined,
     year: draft.year?.trim() || undefined,
     summary: draft.summary?.trim() || undefined,
     cover,
@@ -226,8 +250,8 @@ export function parseImportedCollection(raw: unknown, existingIds: Iterable<stri
       title: obj.title.trim(),
       subtitle: typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined,
       creator: typeof obj.creator === 'string' && obj.creator.trim() ? obj.creator.trim() : undefined,
-      year: typeof obj.year === 'string' && obj.year.trim() ? obj.year.trim() : undefined,
       publisher: typeof obj.publisher === 'string' && obj.publisher.trim() ? obj.publisher.trim() : undefined,
+      year: typeof obj.year === 'string' && obj.year.trim() ? obj.year.trim() : undefined,
       cover,
       summary: typeof obj.summary === 'string' && obj.summary.trim() ? obj.summary.trim() : undefined,
       review: typeof obj.review === 'string' && obj.review.trim() ? obj.review.trim() : undefined,
