@@ -19,7 +19,12 @@ import {
 import { buildEpubThemeStyles } from '../src/domain/reader-appearance.ts'
 import { readerTypographyWeight } from '../src/domain/reader-fonts.ts'
 import { noteLabel, notePosition, noteTarget } from '../src/domain/reader-notes.ts'
-import { EpubTextFormatter, measureCfiOffsetInContents } from '../src/infrastructure/epub-dom.ts'
+import {
+  alignEpubPaginatedScrollOffset,
+  EpubTextFormatter,
+  measureCfiOffsetInContents,
+  syncEpubVisibleFocusables,
+} from '../src/infrastructure/epub-dom.ts'
 
 test('note references resolve same-file, sibling and encoded cross-chapter targets inside the book', () => {
   assert.deepEqual(noteTarget('#note63n', 'Text/chapter1.xhtml'), { path: 'Text/chapter1.xhtml', id: 'note63n' })
@@ -486,4 +491,61 @@ test('书内相对链接、锚点、外链与无效链接按当前章节路径�
   assert.deepEqual(resolveEpubLinkTarget('missing.xhtml', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
   assert.deepEqual(resolveEpubLinkTarget('#', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
   assert.deepEqual(resolveEpubLinkTarget('javascript:alert(1)', 'Text/toc.xhtml', 'OEBPS', hasSection), { kind: 'invalid' })
+})
+
+test('分页模式下容器横向漂移校正回整页倍距，已对齐或贴尾时不干预', () => {
+  const container = { clientWidth: 1304, scrollWidth: 18256 }
+  assert.equal(alignEpubPaginatedScrollOffset(0, 1304, container), null)
+  assert.equal(alignEpubPaginatedScrollOffset(2608, 1304, container), null)
+  assert.equal(alignEpubPaginatedScrollOffset(16952, 1304, container), null)
+  assert.equal(alignEpubPaginatedScrollOffset(10272, 1304, container), 10432)
+  assert.equal(alignEpubPaginatedScrollOffset(1320, 1304, container), 1304)
+})
+
+test('分页模式仅允许当前双栏视口内的元素参与 Tab 焦点，切回滚屏后恢复原始 tabindex', () => {
+  const makeLink = (rect: { left: number; right: number; top: number; bottom: number }, initialTabIndex?: string) => {
+    const attrs = new Map<string, string>()
+    if (initialTabIndex !== undefined) attrs.set('tabindex', initialTabIndex)
+    const domRect = { ...rect, width: rect.right - rect.left, height: rect.bottom - rect.top }
+    return {
+      getAttribute: (name: string) => attrs.get(name) ?? null,
+      setAttribute: (name: string, value: string) => { attrs.set(name, value) },
+      removeAttribute: (name: string) => { attrs.delete(name) },
+      getClientRects: () => [domRect],
+      getBoundingClientRect: () => domRect,
+    } as unknown as Element
+  }
+
+  const onScreen = makeLink({ left: 120, right: 160, top: 200, bottom: 224 })
+  const offScreen = makeLink({ left: 10800, right: 10820, top: 300, bottom: 320 })
+  const customFocusable = makeLink({ left: 400, right: 440, top: 100, bottom: 120 }, '0')
+  const explicitHidden = makeLink({ left: 200, right: 240, top: 100, bottom: 120 }, '-1')
+
+  let frameLeft = 0
+  const host = { getBoundingClientRect: () => ({ left: 0, right: 1304, top: 0, bottom: 780, width: 1304, height: 780 }) } as HTMLElement
+  const contents = {
+    document: { querySelectorAll: () => [onScreen, offScreen, customFocusable, explicitHidden] },
+    window: { frameElement: { getBoundingClientRect: () => ({ left: frameLeft, top: 0, width: 18256, height: 780 }) } },
+  } as never
+
+  syncEpubVisibleFocusables(host, [contents], true)
+  assert.equal(onScreen.getAttribute('tabindex'), null)
+  assert.equal(offScreen.getAttribute('tabindex'), '-1')
+  assert.equal(customFocusable.getAttribute('tabindex'), '0')
+  assert.equal(explicitHidden.getAttribute('tabindex'), '-1')
+
+  // 翻页到包含 offScreen 的那一对页面后，原屏外链接恢复聚焦，原屏内链接移出 Tab 序
+  frameLeft = -10432
+  syncEpubVisibleFocusables(host, [contents], true)
+  assert.equal(onScreen.getAttribute('tabindex'), '-1')
+  assert.equal(offScreen.getAttribute('tabindex'), null)
+  assert.equal(customFocusable.getAttribute('tabindex'), '-1')
+  assert.equal(explicitHidden.getAttribute('tabindex'), '-1')
+
+  // 切回滚屏模式后，全部恢复原始 tabindex
+  syncEpubVisibleFocusables(host, [contents], false)
+  assert.equal(onScreen.getAttribute('tabindex'), null)
+  assert.equal(offScreen.getAttribute('tabindex'), null)
+  assert.equal(customFocusable.getAttribute('tabindex'), '0')
+  assert.equal(explicitHidden.getAttribute('tabindex'), '-1')
 })

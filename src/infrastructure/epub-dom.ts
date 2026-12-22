@@ -6,8 +6,10 @@ import type { FormattedReadingText } from '../domain/reader-text.ts'
 const UNSAFE_ELEMENTS = 'script, iframe, object, embed, form, base, meta[http-equiv="refresh"]'
 const SKIPPED_TEXT_ANCESTORS = 'pre, code, kbd, samp, math, .math, .formula, .equation, .katex, .MathJax, [role="math"], svg, style, script, a, rt'
 const BLOCK_ANCESTORS = 'p, li, dd, dt, td, th, blockquote, h1, h2, h3, h4, h5, h6, div, section, article, body'
+const FOCUSABLE_ELEMENTS = 'a[href], area[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]'
 const FONT_FACE_STYLE_ID = 'shelf-reader-font-face'
 const TYPOGRAPHY_STYLE_ID = 'shelf-reader-typography'
+const originalTabIndexes = new WeakMap<Element, string | null>()
 
 export interface VisibleReadingAnchor {
   cfi: string
@@ -21,13 +23,14 @@ export function canSnapEpubOffset(manager?: { settings: { direction?: string }; 
     && manager.layout?.name !== 'pre-paginated'
 }
 
-export function createEpubContainerBinding(onInteraction: () => void) {
+export function createEpubContainerBinding(onInteraction: () => void, onScroll?: () => void) {
   let boundContainer: HTMLElement | undefined
 
   function unbind() {
     if (!boundContainer) return
     boundContainer.removeEventListener('pointerdown', onInteraction)
     boundContainer.removeEventListener('wheel', onInteraction)
+    if (onScroll) boundContainer.removeEventListener('scroll', onScroll)
     boundContainer = undefined
   }
 
@@ -38,9 +41,70 @@ export function createEpubContainerBinding(onInteraction: () => void) {
     boundContainer = container
     container.addEventListener('pointerdown', onInteraction, { passive: true })
     container.addEventListener('wheel', onInteraction, { passive: true })
+    if (onScroll) container.addEventListener('scroll', onScroll, { passive: true })
   }
 
   return { bind, unbind }
+}
+
+export function alignEpubPaginatedScrollOffset(
+  scrollLeft: number,
+  delta: number,
+  container: { scrollWidth: number; clientWidth: number },
+) {
+  if (!Number.isFinite(scrollLeft) || !Number.isFinite(delta) || delta <= 0) return null
+  const viewportWidth = container.clientWidth || delta
+  const extent = Math.max(0, container.scrollWidth - viewportWidth)
+  if (Math.abs(scrollLeft - extent) <= 1) return null
+  const aligned = Math.max(0, Math.min(extent, Math.round(scrollLeft / delta) * delta))
+  return Math.abs(scrollLeft - aligned) > 1 ? aligned : null
+}
+
+// 分页模式下 iframe 内跨栏隐藏的脚注/链接仍处于同一文档中，Tab 聚焦会触发浏览器强行横向滚动容器并切裂双栏。
+export function syncEpubVisibleFocusables(
+  host: HTMLElement | undefined,
+  contentsList: Contents[],
+  paginated: boolean,
+) {
+  const viewport = paginated ? host?.getBoundingClientRect() : undefined
+  for (const contents of contentsList) {
+    const doc = contents.document
+    if (!doc) continue
+    const frame = paginated ? contents.window.frameElement?.getBoundingClientRect() : undefined
+    const visLeft = viewport && frame ? Math.max(viewport.left - frame.left, 0) : 0
+    const visRight = viewport && frame ? Math.min(viewport.right - frame.left, frame.width) : 0
+    const visTop = viewport && frame ? Math.max(viewport.top - frame.top, 0) : 0
+    const visBottom = viewport && frame ? Math.min(viewport.bottom - frame.top, frame.height) : 0
+    const hasViewport = Boolean(viewport && frame && visRight > visLeft && visBottom > visTop)
+
+    for (const element of doc.querySelectorAll(FOCUSABLE_ELEMENTS)) {
+      if (!originalTabIndexes.has(element)) {
+        originalTabIndexes.set(element, element.getAttribute('tabindex'))
+      }
+      const original = originalTabIndexes.get(element) ?? null
+      if (!paginated) {
+        if (original === null) element.removeAttribute('tabindex')
+        else element.setAttribute('tabindex', original)
+        continue
+      }
+      if (original === '-1') continue
+      const clientRects = element.getClientRects()
+      const rects = clientRects.length > 0 ? [...clientRects] : [element.getBoundingClientRect()]
+      const visible = hasViewport && rects.some(rect =>
+        (rect.width > 0 || rect.height > 0)
+        && rect.right > visLeft + 1
+        && rect.left < visRight - 1
+        && rect.bottom > visTop + 1
+        && rect.top < visBottom - 1,
+      )
+      if (visible) {
+        if (original === null) element.removeAttribute('tabindex')
+        else element.setAttribute('tabindex', original)
+      } else if (element.getAttribute('tabindex') !== '-1') {
+        element.setAttribute('tabindex', '-1')
+      }
+    }
+  }
 }
 
 export function resolveEpubHorizontalScrollOffset(

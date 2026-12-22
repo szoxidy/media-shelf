@@ -24,6 +24,7 @@ import { prepareNoteReferences } from '../domain/reader-notes.ts'
 import type { ReaderPreferences } from '../domain/reader-preferences.ts'
 import { useEpubAnnotations } from './useEpubAnnotations.ts'
 import {
+  alignEpubPaginatedScrollOffset,
   enhanceEpubTypographyDom,
   EpubTextFormatter,
   findVisibleAnchor,
@@ -37,6 +38,7 @@ import {
   resolveEpubHorizontalScrollOffset,
   syncEpubFontFace,
   syncEpubTypographyStyle,
+  syncEpubVisibleFocusables,
 } from '../infrastructure/epub-dom.ts'
 import type { VisibleReadingAnchor } from '../infrastructure/epub-dom.ts'
 import { loadedReaderFont, loadReaderFont } from '../infrastructure/reader-font-loader.ts'
@@ -286,6 +288,22 @@ export function useEpubReader({
     writeStorage(storageKeys.epubPosition(file.value.id), anchor)
   }
 
+  function syncVisibleFocusables(contentsList = activeContents()) {
+    syncEpubVisibleFocusables(host.value, contentsList, !isScrolledFlow())
+  }
+
+  function guardPaginatedContainerScroll() {
+    if (reflowing.value || isScrolledFlow()) return
+    const manager = rendition?.manager
+    const container = manager?.container
+    if (!manager || !container || !canSnapEpubOffset(manager) || manager.settings.axis === 'vertical') return
+    const delta = manager.layout?.delta || container.clientWidth
+    const aligned = alignEpubPaginatedScrollOffset(container.scrollLeft, delta, container)
+    if (aligned === null) return
+    manager.scrollTo(aligned, 0, true)
+    syncVisibleFocusables()
+  }
+
   function updateLocation(location: ReaderLocation) {
     lastLocation = location
     const { start, end } = location
@@ -295,6 +313,7 @@ export function useEpubReader({
     position.value = formatEpubPageRange(start.displayed.page, end.displayed.page, end.index === start.index, doublePage.value)
     atStart.value = location.atStart
     atEnd.value = location.atEnd
+    syncVisibleFocusables()
   }
 
   function applyInPlaceTypography(isCurrent: () => boolean) {
@@ -328,7 +347,7 @@ export function useEpubReader({
     typographyFrame = requestAnimationFrame(() => applyInPlaceTypography(isCurrent))
   }
 
-  const containerBinding = createEpubContainerBinding(clearLockedAnchor)
+  const containerBinding = createEpubContainerBinding(clearLockedAnchor, guardPaginatedContainerScroll)
 
   function scheduleLayout() {
     if (!rendition || !ready.value) {
@@ -496,6 +515,7 @@ export function useEpubReader({
       }
     }, { passive: false })
     formatter.format(contents, preferences.value)
+    syncVisibleFocusables([contents])
     if (face) await contents.document.fonts.load(`${preferences.value.fontSize}px "${face.family}"`).catch(() => {})
   }
 
