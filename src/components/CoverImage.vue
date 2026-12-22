@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookOpen, Clapperboard, Tv } from 'lucide-vue-next'
+import { BookOpen, Clapperboard, Tv } from '@lucide/vue'
 import { kindLabels, safeCoverUrl } from '../domain/library.ts'
 import type { MediaItem } from '../domain/library.ts'
 import { coverFrames } from '../domain/cover-framing.ts'

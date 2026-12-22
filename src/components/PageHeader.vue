@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { ArrowLeft, BookOpen, UserRound, Sun, Moon } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, UserRound, Sun, Moon } from '@lucide/vue'
 import { useTheme } from '../composables/useTheme.ts'
 import { siteConfig } from '../config/site.ts'
 

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { PrivateBook } from '../domain/ebook-file.ts'
-import { backfillPrivateBookMetadata, getPrivateBook, importPrivateBook, listPrivateBookMetadata, reextractPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../storage/private-books.ts'
+import { backfillPrivateBookMetadata, getPrivateBook, importPrivateBooks, listPrivateBookMetadata, reextractPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../storage/private-books.ts'
 import type { PrivateBookMetadata } from '../domain/ebook-file.ts'
 
 export function usePrivateLibrary() {
@@ -40,15 +40,24 @@ export function usePrivateLibrary() {
     let duplicates = 0
     const errors: string[] = []
     const entryId = files.length === 1 ? associatedEntryId : undefined
-    for (const [index, file] of files.entries()) {
-      message.value = `正在导入 ${index + 1} / ${files.length}`
-      try {
-        const result = await importPrivateBook(file, entryId)
-        saved++
-        duplicates += Number(result.duplicate)
-      } catch (cause) {
-        errors.push(`${file.name}：${cause instanceof Error ? cause.message : '导入失败'}`)
+    try {
+      const results = await importPrivateBooks(files, entryId, async progress => {
+        message.value = `正在导入 ${progress.completed} / ${progress.total}`
+        if (progress.result) {
+          saved++
+          duplicates += Number(progress.result.duplicate)
+          try { await refresh() } catch (cause) { errors.push(cause instanceof Error ? cause.message : '无法刷新本机书架') }
+        } else {
+          errors.push(`${progress.file.name}：${progress.error instanceof Error ? progress.error.message : '导入失败'}`)
+        }
+      })
+      for (const progress of results) {
+        if (progress.error && !errors.some(error => error.startsWith(`${progress.file.name}：`))) {
+          errors.push(`${progress.file.name}：${progress.error instanceof Error ? progress.error.message : '导入失败'}`)
+        }
       }
+    } catch (cause) {
+      errors.push(cause instanceof Error ? cause.message : '批量导入失败')
     }
     if (saved) {
       try { await refresh() }
@@ -84,22 +93,18 @@ export function usePrivateLibrary() {
   }
 
   onMounted(async () => {
-    try { await refresh() }
-    catch (cause) {
-      if (!active) return
-      message.value = cause instanceof Error ? cause.message : '无法读取本机书架'
-      error.value = true
-    }
-  })
-
-  onMounted(async () => {
     try {
       const current = await listPrivateBookMetadata()
+      if (!active) return
+      books.value = current
+      loaded.value = true
       void backfillPrivateBookMetadata(current, updated => {
         books.value = books.value.map(book => book.id === updated.id ? updated : book)
       })
-    } catch {
-      // The initial refresh already reports storage failures to the user.
+    } catch (cause) {
+      if (!active) return
+      message.value = cause instanceof Error ? cause.message : '无法读取本机书架'
+      error.value = true
     }
   })
 

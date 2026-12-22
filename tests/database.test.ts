@@ -3,6 +3,44 @@ import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { openDatabase, runStoreRequest } from '../src/storage/database.ts'
 
+const databaseName = 'szoxidy-private-books'
+
+function deleteDatabase() {
+  return new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(databaseName)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+  })
+}
+
+test('IndexedDB v4 记录会把旧 Blob 平滑迁移到 bookFiles', async () => {
+  await deleteDatabase()
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 4)
+    request.onupgradeneeded = () => {
+      const database = request.result
+      for (const name of ['books', 'records', 'reading', 'entries']) database.createObjectStore(name, { keyPath: 'id' })
+    }
+    request.onerror = () => reject(request.error)
+    request.onsuccess = () => {
+      const database = request.result
+      const transaction = database.transaction('books', 'readwrite')
+      transaction.objectStore('books').put({ id: 'legacy-book', filename: 'legacy.epub', blob: new Blob(['legacy bytes']) })
+      transaction.oncomplete = () => { database.close(); resolve() }
+      transaction.onerror = () => reject(transaction.error)
+    }
+  })
+  const database = await openDatabase()
+  assert.equal(database.version, 5)
+  const book = await runStoreRequest<Record<string, unknown> | undefined>('books', 'readonly', store => store.get('legacy-book'))
+  const file = await runStoreRequest<{ blob: Blob } | undefined>('bookFiles', 'readonly', store => store.get('legacy-book'))
+  assert.equal(book?.blob, undefined)
+  assert.equal(await file?.blob.text(), 'legacy bytes')
+  database.close()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await deleteDatabase()
+})
+
 test('IndexedDB 连接关闭后下一次访问会自动重连', async () => {
   const database = await openDatabase()
   database.close()

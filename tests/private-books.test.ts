@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../src/storage/private-books.ts'
+import { openDatabase } from '../src/storage/database.ts'
 
 test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
   const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
@@ -59,4 +60,27 @@ test('作品信息编辑会写回 IndexedDB 元数据，并保留原电子书 Bl
   assert.equal(current?.metadata?.title, '编辑后的合成标题')
   assert.deepEqual(current?.metadata?.tags, ['阅读', '回归'])
   assert.equal(await current?.blob.text(), await file.text())
+})
+
+test('书架元数据操作和重复导入不会开启 bookFiles 事务', async () => {
+  const database = await openDatabase()
+  const originalTransaction = database.transaction.bind(database)
+  let bookFileTransactions = 0
+  Object.defineProperty(database, 'transaction', {
+    configurable: true,
+    value: (...args: Parameters<IDBDatabase['transaction']>) => {
+      const names = args[0]
+      if (Array.isArray(names) && names.includes('bookFiles')) bookFileTransactions++
+      return originalTransaction(...args)
+    },
+  })
+  const file = new File(['%PDF-1.4\nbookFiles 事务计数'], 'bookFiles-transaction-count.pdf')
+  const first = await importPrivateBook(file)
+  bookFileTransactions = 0
+  await listPrivateBookMetadata()
+  await setTrashed(first.item.id, true)
+  await updatePrivateBookMetadata(first.item.id, { title: '只改元数据' })
+  const duplicate = await importPrivateBook(file)
+  assert.equal(duplicate.duplicate, true)
+  assert.equal(bookFileTransactions, 0)
 })

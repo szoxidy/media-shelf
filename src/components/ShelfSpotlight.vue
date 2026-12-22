@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookOpen, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-vue-next'
+import { BookOpen, ChevronLeft, ChevronRight, ExternalLink } from '@lucide/vue'
 import CoverImage from './CoverImage.vue'
 import { resolveSpotlightBookClick } from '../domain/spotlight.ts'
 import type { MediaItem } from '../domain/library.ts'

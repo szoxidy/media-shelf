@@ -3,5 +3,7 @@ packages:
 allowBuilds:
   core-js: false
   es5-ext: false
+minimumReleaseAgeExclude:
+  - '@lucide/vue@1.95.0'
 overrides:
   '@xmldom/xmldom': 0.8.15

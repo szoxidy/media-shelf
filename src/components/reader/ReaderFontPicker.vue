@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
-import { Check, ChevronDown, LoaderCircle, RotateCcw } from 'lucide-vue-next'
+import { Check, ChevronDown, LoaderCircle, RotateCcw } from '@lucide/vue'
 import { usePopoverMenu } from '../../composables/usePopoverMenu.ts'
 import { readerFonts } from '../../domain/reader-fonts.ts'
 import type { ReaderFontKey } from '../../domain/reader-fonts.ts'

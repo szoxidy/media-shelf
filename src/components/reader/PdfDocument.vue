@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ArrowLeftRight, Palette, LoaderCircle } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ArrowLeftRight, Palette, LoaderCircle } from '@lucide/vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { adjacentPdfPage, normalizePdfPage } from '../../domain/reader-layout.ts'
 import { openPdfDocument } from '../../infrastructure/pdf-runtime.ts'
@@ -126,9 +126,8 @@ onMounted(async () => {
   observer = new ResizeObserver(scheduleRender)
   if (viewport.value) observer.observe(viewport.value)
   try {
-    const bytes = new Uint8Array(await props.file.arrayBuffer())
     if (disposed) return
-    loadingTask = openPdfDocument(bytes)
+    loadingTask = openPdfDocument(props.file)
     pdf = await loadingTask.promise
     if (disposed) return
     pages.value = pdf.numPages

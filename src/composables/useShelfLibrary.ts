@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 import { bookCatalog, exampleItems, publicItems } from '../catalog.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
@@ -7,6 +7,7 @@ import type { MediaItem, PersonalRecord, UserEntryDraft } from '../domain/librar
 import { deletePersonalRecord, listPersonalRecords, savePersonalRecord } from '../storage/personal-records.ts'
 import { backfillPrivateBookMetadata, listPrivateBookMetadata, reextractPrivateBookMetadata, updatePrivateBookMetadata } from '../storage/private-books.ts'
 import { deleteUserEntry, listUserEntries, saveUserEntries, saveUserEntry } from '../storage/user-entries.ts'
+import { downloadBlob } from '../infrastructure/download.ts'
 
 export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) => void) {
   const records = ref<Record<string, PersonalRecord>>({})
@@ -14,7 +15,6 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
   const userEntries = ref<MediaItem[]>([])
   const privateBooks = shallowRef<PrivateBook[]>([])
   const saveError = ref('')
-  const exportHref = ref('')
   let active = true
 
   const merged = computed(() =>
@@ -181,11 +181,12 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     }
   }
 
-  watch([items, archivedRecords], ([value, archived]) => {
-    if (exportHref.value) URL.revokeObjectURL(exportHref.value)
-    const data = archived.length ? { items: value, archivedRecords: archived } : { items: value }
-    exportHref.value = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  }, { immediate: true })
+  function exportCollection() {
+    const data = archivedRecords.value.length
+      ? { items: items.value, archivedRecords: archivedRecords.value }
+      : { items: items.value }
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), demo.value ? 'shelf-examples.json' : 'shelf-collection.json')
+  }
 
   onMounted(async () => {
     try {
@@ -210,7 +211,6 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
 
   onBeforeUnmount(() => {
     active = false
-    if (exportHref.value) URL.revokeObjectURL(exportHref.value)
   })
 
   return {
@@ -222,7 +222,7 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     privateBookIdFor,
     privateBookFor,
     saveError,
-    exportHref,
+    exportCollection,
     saveRecord,
     removeRecord,
     addEntry,

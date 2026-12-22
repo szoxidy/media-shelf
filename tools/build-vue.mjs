@@ -28,7 +28,7 @@ if (fs.existsSync(destination)) {
   const history = fs.readdirSync(historyRoot, { withFileTypes: true })
     .filter(entry => entry.isDirectory() && /^dist-\d{13}$/.test(entry.name))
     .sort((first, second) => second.name.localeCompare(first.name))
-  for (const entry of history.slice(40)) {
+  for (const entry of history.slice(3)) {
     const expired = path.join(historyRoot, entry.name)
     validateDistDirectory(expired, true)
     fs.rmSync(expired, { recursive: true })

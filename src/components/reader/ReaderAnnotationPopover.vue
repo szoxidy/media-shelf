@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { X } from 'lucide-vue-next'
+import { X } from '@lucide/vue'
 import type { ReaderAnnotation } from '../../composables/useEpubReader.ts'
 import { notePosition } from '../../domain/reader-notes.ts'
 

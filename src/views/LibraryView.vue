@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { Upload, BookOpen, Download, ArchiveRestore, Archive, FileText, LockKeyhole, LoaderCircle, Search, PencilLine } from 'lucide-vue-next'
+import { Upload, BookOpen, Download, ArchiveRestore, Archive, FileText, LockKeyhole, LoaderCircle, Search, PencilLine } from '@lucide/vue'
 import PageHeader from '../components/PageHeader.vue'
 import CoverImage from '../components/CoverImage.vue'
 import MediaDetail from '../components/MediaDetail.vue'

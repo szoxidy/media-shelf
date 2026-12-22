@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, ChevronLeft, ChevronRight, ChevronDown, ArrowUpRight, CalendarDays, LockKeyhole } from 'lucide-vue-next'
+import { BookOpen, ChevronLeft, ChevronRight, ChevronDown, ArrowUpRight, CalendarDays, LockKeyhole } from '@lucide/vue'
 import PageHeader from '../components/PageHeader.vue'
 import CoverImage from '../components/CoverImage.vue'
 import { bookCatalog } from '../catalog.ts'

@@ -1,6 +1,6 @@
 <script setup lang="ts" generic="T extends string">
 import { computed, ref, useId } from 'vue'
-import { Check, ChevronDown } from 'lucide-vue-next'
+import { Check, ChevronDown } from '@lucide/vue'
 import { usePopoverMenu } from '../composables/usePopoverMenu.ts'
 
 const props = defineProps<{ label: string; options: ReadonlyArray<{ value: T; label: string }>; compact?: boolean }>()

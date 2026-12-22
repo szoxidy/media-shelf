@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Columns2, List, LoaderCircle, Moon, Palette, PanelLeft, Pause, Sun, Type } from 'lucide-vue-next'
+import { ArrowLeft, ChevronLeft, ChevronRight, Clock3, Columns2, List, LoaderCircle, Moon, Palette, PanelLeft, Pause, Sun, Type } from '@lucide/vue'
 import { bookCatalog } from '../catalog.ts'
 import ReaderAnnotationPopover from '../components/reader/ReaderAnnotationPopover.vue'
 import ReaderSettingsPanel from '../components/reader/ReaderSettingsPanel.vue'

@@ -1,7 +1,7 @@
-export type ShelfStoreName = 'books' | 'records' | 'reading' | 'entries'
+export type ShelfStoreName = 'books' | 'bookFiles' | 'records' | 'reading' | 'entries'
 
 const DATABASE_NAME = 'szoxidy-private-books'
-const DATABASE_VERSION = 4
+const DATABASE_VERSION = 5
 
 let pendingConnection: Promise<IDBDatabase> | undefined
 
@@ -14,12 +14,29 @@ export function openDatabase(): Promise<IDBDatabase> {
     }
     const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION)
     let blocked = false
-    request.onupgradeneeded = () => {
+    request.onupgradeneeded = event => {
       const database = request.result
       if (!database.objectStoreNames.contains('books')) database.createObjectStore('books', { keyPath: 'id' })
+      if (!database.objectStoreNames.contains('bookFiles')) database.createObjectStore('bookFiles', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('records')) database.createObjectStore('records', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('reading')) database.createObjectStore('reading', { keyPath: 'id' })
       if (!database.objectStoreNames.contains('entries')) database.createObjectStore('entries', { keyPath: 'id' })
+      if (event.oldVersion < 5) {
+        const books = request.transaction?.objectStore('books')
+        const files = request.transaction?.objectStore('bookFiles')
+        const cursorRequest = books?.openCursor()
+        if (cursorRequest) cursorRequest.onsuccess = cursorEvent => {
+          const cursor = (cursorEvent.target as IDBRequest<IDBCursorWithValue | null>).result
+          if (!cursor) return
+          const value = cursor.value as Record<string, unknown>
+          if (value.blob instanceof Blob) {
+            files?.put({ id: value.id, blob: value.blob })
+            delete value.blob
+            cursor.update(value)
+          }
+          cursor.continue()
+        }
+      }
     }
     request.onsuccess = () => {
       if (blocked) { request.result.close(); return }
@@ -68,7 +85,7 @@ function createStoreAttempt<T>(
 ): StoreAttempt<T> {
   let transaction: IDBTransaction
   try {
-    transaction = database.transaction(storeName, mode)
+    transaction = database.transaction(storeName, mode, { durability: 'relaxed' })
   } catch (cause) {
     if (isInvalidStateError(cause)) return { retry: true, cause }
     throw cause
@@ -125,4 +142,29 @@ export function runStoreTransaction(
     operation(store)
     return undefined
   }, fallbackMessage)
+}
+
+export function runDatabaseTransaction(
+  storeNames: ShelfStoreName[],
+  mode: IDBTransactionMode,
+  operation: (transaction: IDBTransaction) => void,
+  fallbackMessage = '浏览器未确认保存，请重试。',
+): Promise<void> {
+  const connection = openDatabase()
+  return connection.then(database => new Promise<void>((resolve, reject) => {
+    let transaction: IDBTransaction
+    try {
+      transaction = database.transaction(storeNames, mode, { durability: 'relaxed' })
+    } catch (cause) {
+      reject(cause)
+      return
+    }
+    transaction.oncomplete = () => resolve()
+    transaction.onerror = transaction.onabort = () => reject(transactionError(transaction, fallbackMessage))
+    try {
+      operation(transaction)
+    } catch (cause) {
+      reject(cause)
+    }
+  }))
 }

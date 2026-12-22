@@ -10,8 +10,8 @@ import {
   Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
   Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
   Brain, Users, Orbit, Info, Plus, FileUp,
-  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, UserRound,
-} from 'lucide-vue-next'
+  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, UserRound, LoaderCircle,
+} from '@lucide/vue'
 import MediaCard from '../components/MediaCard.vue'
 import ShelfSpotlight from '../components/ShelfSpotlight.vue'
 import SelectMenu from '../components/SelectMenu.vue'
@@ -30,7 +30,7 @@ import { statusIcons } from '../components/status-icons.ts'
 import { dailySpotlight } from '../domain/spotlight.ts'
 import { siteConfig } from '../config/site.ts'
 import { filterEbookFiles, useFileDrop } from '../composables/useFileDrop.ts'
-import { importPrivateBook } from '../storage/private-books.ts'
+import { importPrivateBooks } from '../storage/private-books.ts'
 
 const router = useRouter()
 const { dark, toggleTheme } = useTheme()
@@ -42,7 +42,7 @@ const libraryTitle = ref<HTMLHeadingElement>()
 const archiveOpen = ref(false)
 const {
   items, records, archivedRecords, userEntryIds, privateBookIdFor, privateBookFor,
-  saveError, exportHref, saveRecord, removeRecord, addEntry, importEntries, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook,
+  saveError, saveRecord, removeRecord, addEntry, importEntries, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook, exportCollection,
 } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
@@ -70,6 +70,8 @@ const sidebarOpen = ref(false)
 const sidebarToggle = ref<HTMLButtonElement>()
 const sidebarClose = ref<HTMLButtonElement>()
 const toolsPanel = ref<HTMLElement>()
+const ebookImportBusy = ref(false)
+const ebookImportStatus = ref('')
 
 const selected = computed(() => items.value.find(item => item.id === selectedId.value) || null)
 const filtered = computed(() => filterMedia(items.value, filters.value))
@@ -206,23 +208,30 @@ async function handleImportCollection(event: Event) {
   }
 }
 async function handleEbookDrop(files: File[]) {
-  if (demoMode.value) return
+  if (demoMode.value || ebookImportBusy.value) return
   const result = filterEbookFiles(files)
   if (result.rejected.length) notify(`不支持 ${result.rejected.map(file => file.name).join('、')}，仅支持 EPUB / PDF。`)
   if (!result.accepted.length) return
+  ebookImportBusy.value = true
+  ebookImportStatus.value = `正在导入 0 / ${result.accepted.length}`
   let imported = 0
   let duplicates = 0
   const errors: string[] = []
-  for (const file of result.accepted) {
-    try {
-      const outcome = await importPrivateBook(file)
-      imported++
-      duplicates += Number(outcome.duplicate)
-    } catch (cause) {
-      errors.push(`${file.name}：${cause instanceof Error ? cause.message : '导入失败'}`)
-    }
+  try {
+    await importPrivateBooks(result.accepted, undefined, async progress => {
+      ebookImportStatus.value = `正在导入 ${progress.completed} / ${progress.total}`
+      if (progress.result) {
+        imported++
+        duplicates += Number(progress.result.duplicate)
+        await refreshPrivateBooks()
+      } else {
+        errors.push(`${progress.file.name}：${progress.error instanceof Error ? progress.error.message : '导入失败'}`)
+      }
+    })
+  } finally {
+    ebookImportBusy.value = false
+    ebookImportStatus.value = ''
   }
-  await refreshPrivateBooks()
   const detail = duplicates ? `，${duplicates} 本已在书架` : ''
   notify(`已导入 ${imported} 本电子书${detail}${errors.length ? `。${errors.join('；')}` : ''}`)
 }
@@ -309,7 +318,7 @@ onBeforeUnmount(() => {
             <button v-if="!demoMode" @click="openAddDialog"><Plus :size="18" /><span>添加书影音</span></button>
             <button v-if="!demoMode" @click="triggerImportCollection"><FileUp :size="18" /><span>导入清单</span></button>
             <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
-            <a :href="exportHref" :download="filters.demo ? 'shelf-examples.json' : 'shelf-collection.json'" @click="toolsPanel?.hidePopover()"><Download :size="18" /><span>导出清单</span></a>
+            <button @click="exportCollection(); toolsPanel?.hidePopover()"><Download :size="18" /><span>导出清单</span></button>
             <button v-if="archivedRecords.length" @click="archiveOpen = true; toolsPanel?.hidePopover()"><NotebookPen :size="18" /><span>旧版收藏记录</span></button>
             <button @click="aboutOpen = true; toolsPanel?.hidePopover()"><Info :size="18" /><span>关于</span></button>
           </div>
@@ -405,7 +414,7 @@ onBeforeUnmount(() => {
           <div class="record-field record-form__full">
             <span>封面（可选）</span>
             <div class="cover-input-row">
-              <input v-model="entryDraft.cover" type="text" placeholder="粘贴 HTTPS 封面链接，或右侧选图">
+              <input v-model="entryDraft.cover" type="text" aria-label="封面图片链接" placeholder="粘贴 HTTPS 封面链接，或右侧选图">
               <label class="button button--small cover-upload-btn">选图<input type="file" accept="image/png,image/jpeg,image/webp" class="file-input" @change="pickCoverFile"></label>
             </div>
           </div>
@@ -441,6 +450,7 @@ onBeforeUnmount(() => {
       </div>
     </BaseDialog>
     <Transition name="toast"><div v-if="toast" class="toast" role="status"><Check :size="17" />{{ toast }}</div></Transition>
+    <div v-if="ebookImportBusy" class="toast" role="status" aria-live="polite"><LoaderCircle class="spin" :size="17" />{{ ebookImportStatus }}</div>
     <FileDropOverlay :open="isDragging && !demoMode" />
   </div>
 </template>

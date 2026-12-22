@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { BookOpen, ExternalLink, PencilLine, RefreshCw, Save, Star, Trash2 } from 'lucide-vue-next'
+import { BookOpen, ExternalLink, PencilLine, RefreshCw, Save, Star, Trash2 } from '@lucide/vue'
 import BaseDialog from './BaseDialog.vue'
 import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'

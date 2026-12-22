@@ -117,7 +117,20 @@ export function enhanceEpubTypographyDom(contents: Contents, prePaginated: boole
       }
     }
     const align = contents.window.getComputedStyle(paragraph).textAlign
-    if ((paragraph.textContent?.trim().length ?? 0) > 35 && !['center', 'right', 'end'].includes(align) && !paragraph.closest('blockquote, figure, table')) {
+    const text = paragraph.textContent?.trim() ?? ''
+    const isShortBoldLabel =
+      text.length <= 28 &&
+      !/[。！？!?…」”]$/.test(text) &&
+      (paragraph.children.length === 1 &&
+        paragraph.firstElementChild?.matches('b, strong') &&
+        paragraph.firstElementChild.textContent?.trim() === text)
+    if (
+      text.length > 0 &&
+      !isShortBoldLabel &&
+      !['center', 'right', 'end'].includes(align) &&
+      !paragraph.closest('blockquote, figure, figcaption, table') &&
+      !paragraph.querySelector('img, svg')
+    ) {
       paragraph.classList.add('reader-paragraph')
     }
   }

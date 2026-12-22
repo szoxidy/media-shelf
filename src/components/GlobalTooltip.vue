@@ -49,6 +49,8 @@ function show(event: Event) {
       tooltip.style.removeProperty('--tooltip-bg')
       tooltip.style.removeProperty('--tooltip-fg')
     }
+    tooltip.style.left = '0px'
+    tooltip.style.top = '0px'
     tooltip.showPopover()
     const anchor = target.getBoundingClientRect()
     const box = tooltip.getBoundingClientRect()

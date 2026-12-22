@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Star, X } from 'lucide-vue-next'
+import { Star, X } from '@lucide/vue'
 
 const value = defineModel<string>({ required: true })
 const rated = computed(() => value.value !== '')

@@ -1,4 +1,4 @@
-import { Bookmark, CheckCheck, Circle, CircleDot } from 'lucide-vue-next'
+import { Bookmark, CheckCheck, Circle, CircleDot } from '@lucide/vue'
 import type { ShelfStatus } from '../domain/library.ts'
 
 export const statusIcons = {

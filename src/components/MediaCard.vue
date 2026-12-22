@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Star, MessageSquareText } from 'lucide-vue-next'
+import { Star, MessageSquareText } from '@lucide/vue'
 import { statusIcons } from './status-icons.ts'
 import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'

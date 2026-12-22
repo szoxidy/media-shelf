@@ -186,7 +186,14 @@ export function buildEpubTypographyStyles({
       'font-family': `${family} !important`,
       'font-size': `${fontSize}px !important`,
     },
-    'p.reader-paragraph': { 'text-indent': `${indent ? 2 : 0}em !important`, 'margin-top': '0 !important', 'margin-bottom': '.7em !important', 'text-align': 'justify !important' },
+    'p.reader-paragraph': {
+      'text-indent': `${indent ? 2 : 0}em !important`,
+      'margin-top': '0 !important',
+      'margin-bottom': '.7em !important',
+      'margin-left': '0 !important',
+      'margin-right': '0 !important',
+      'text-align': 'justify !important',
+    },
     ':root body h1': { 'font-size': `${fontSize * 1.35}px !important`, 'margin-top': '.8em !important', 'margin-bottom': '.85em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.4 !important' },
     ':root body h2, :root body h3': { 'font-size': `${fontSize * 1.15}px !important`, 'margin-top': '1em !important', 'margin-bottom': '.6em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.45 !important' },
     ':root body .reader-initial, :root body p.reader-paragraph::first-letter': {

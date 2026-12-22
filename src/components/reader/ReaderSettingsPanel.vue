@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronRight, Columns2, MoveHorizontal, MoveVertical, Palette, RotateCcw, ScrollText, Type, WandSparkles, X } from 'lucide-vue-next'
+import { Check, ChevronRight, Columns2, MoveHorizontal, MoveVertical, Palette, RotateCcw, ScrollText, Type, WandSparkles, X } from '@lucide/vue'
 import { readerThemes } from '../../domain/reader-appearance.ts'
 import type { PageLayout } from '../../domain/reader-layout.ts'
 import { readerRanges } from '../../domain/reader-preferences.ts'
