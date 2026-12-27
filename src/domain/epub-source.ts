@@ -100,6 +100,20 @@ export function flattenEpubToc(entries: NavItem[], depth = 0): FlatNavItem[] {
   return entries.flatMap(entry => [{ ...entry, depth }, ...flattenEpubToc(entry.subitems || [], depth + 1)])
 }
 
+export function ensureUsableEpubToc(toc: NavItem[], spineHrefs: readonly string[]): NavItem[] {
+  if (toc.length > 1 || spineHrefs.length <= 1) return toc
+  const items = spineHrefs.filter(Boolean)
+  if (items.length <= 1) return toc
+  const frontPattern = /(?:^|\/)(?:cover|titlepage|title|colophon|copyright)[^/]*$/i
+  let part = 0
+  return items.map((href, index) => ({
+    id: `spine-${index}`,
+    href,
+    label: index === 0 && frontPattern.test(href) ? '封面' : `第 ${++part} 部分`,
+    subitems: [],
+  }))
+}
+
 export function resolveActiveChapterHref(
   flatToc: FlatNavItem[],
   currentSectionHref: string,
@@ -157,15 +171,20 @@ export function buildEpubTypographyStyles({
         'padding-top': '4px !important',
         'padding-bottom': '4px !important',
         'overflow-wrap': 'break-word',
+        'touch-action': 'pan-y pinch-zoom',
       }
   return {
     ...(face ? { '@font-face': { 'font-family': `"${face.family}"`, src: face.source, 'font-weight': face.weight, 'font-style': 'normal' } } : {}),
-    html: { 'scrollbar-width': 'thin', 'scrollbar-color': '#858b9466 transparent' },
+    html: {
+      'scrollbar-width': 'thin',
+      'scrollbar-color': '#858b9466 transparent',
+      ...(!scrolled ? { 'touch-action': 'pan-y pinch-zoom' } : {}),
+    },
     '::-webkit-scrollbar': { width: '6px', height: '6px' },
     '::-webkit-scrollbar-thumb': { background: '#858b9466', 'border-radius': '8px' },
     '::-webkit-scrollbar-track': { background: 'transparent' },
     body: bodyRules,
-    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '24px !important' } } : {}),
+    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '88px !important' } } : {}),
     [`:root body :where(p, li, dd, dt, blockquote, td, th, div, span, font, section, article, b, strong, em, i)${prose}`]: {
       'line-height': `${lineHeight} !important`,
       'font-family': `${family} !important`,
@@ -193,6 +212,10 @@ export function buildEpubTypographyStyles({
       'margin-left': '0 !important',
       'margin-right': '0 !important',
       'text-align': 'justify !important',
+    },
+    'p.reader-aligned-paragraph': {
+      'margin-top': '0 !important',
+      'margin-bottom': '.75em !important',
     },
     ':root body h1': { 'font-size': `${fontSize * 1.35}px !important`, 'margin-top': '.8em !important', 'margin-bottom': '.85em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.4 !important' },
     ':root body h2, :root body h3': { 'font-size': `${fontSize * 1.15}px !important`, 'margin-top': '1em !important', 'margin-bottom': '.6em !important', 'padding-top': '0 !important', 'padding-bottom': '0 !important', 'line-height': '1.45 !important' },
@@ -229,6 +252,9 @@ export function buildEpubTypographyStyles({
     ':root body a.reader-noteref:hover::after': { opacity: '1', 'text-decoration': 'underline', 'text-underline-offset': '3px' },
     ':root body a.reader-noteref:focus-visible': { outline: 'none' },
     ':root body a.reader-noteref:focus-visible::after': { outline: '1px solid currentColor', 'outline-offset': '6px', 'border-radius': '2px' },
+    ':root body :is(aside[type="footnote"], aside[epub\\:type~="footnote"], aside[role="doc-footnote"], aside.duokan-footnote-content)': {
+      display: 'none !important',
+    },
     ':root body :is(math, .math, .formula, .equation)': {
       'font-family': '"Cambria Math", "STIX Two Math", "Noto Sans Math", math !important',
       'font-variant-numeric': 'normal !important', 'font-synthesis': 'none !important',

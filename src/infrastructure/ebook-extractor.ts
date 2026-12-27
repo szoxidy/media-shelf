@@ -228,7 +228,6 @@ async function imageDataUrl(blob: Blob) {
 }
 
 async function extractEpub(blob: Blob, filename: string): Promise<PrivateBookMetadata> {
-  const fallback = cleanEbookFilename(filename)
   const entries = await readZipEntries(blob)
   const containerBytes = await readZipEntryByName(blob, entries, 'META-INF/container.xml')
   if (!containerBytes) return mergeEbookMetadata(filename)
@@ -259,8 +258,8 @@ async function extractEpub(blob: Blob, filename: string): Promise<PrivateBookMet
     if (imageBytes) cover = await imageDataUrl(new Blob([imageBytes], { type: coverItem.mediaType }))
   }
   return mergeEbookMetadata(filename, {
-    title: firstText(opf, 'title') || fallback.title,
-    creator: firstText(opf, 'creator') || fallback.creator,
+    title: firstText(opf, 'title'),
+    creator: firstText(opf, 'creator'),
     publisher: firstText(opf, 'publisher'),
     year: normalizeYear(firstText(opf, 'date')),
     summary: cleanDescription(firstText(opf, 'description')),
@@ -278,7 +277,6 @@ function usefulPdfText(value: unknown) {
 }
 
 async function extractPdf(blob: Blob, filename: string): Promise<PrivateBookMetadata> {
-  const fallback = cleanEbookFilename(filename)
   const { openPdfDocument } = await import('./pdf-runtime.ts')
   const task = openPdfDocument(blob)
   try {
@@ -303,8 +301,8 @@ async function extractPdf(blob: Blob, filename: string): Promise<PrivateBookMeta
         }
       }
       return mergeEbookMetadata(filename, {
-        title: usefulPdfText(info?.Title) || fallback.title,
-        creator: normalizeCreator(usefulPdfText(info?.Author)) || fallback.creator,
+        title: usefulPdfText(info?.Title),
+        creator: usefulPdfText(info?.Author),
         cover,
         extractedVersion: ebookMetadataVersion,
       })

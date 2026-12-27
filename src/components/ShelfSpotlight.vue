@@ -82,7 +82,7 @@ function finishSwipe(event: TouchEvent) {
       </button>
     </div>
     <div class="spotlight-caption">
-      <button class="icon-button spotlight-arrow" aria-label="上一本" @click="move(-1)">
+      <button v-if="items.length > 1" class="icon-button spotlight-arrow" aria-label="上一本" @click="move(-1)">
         <ChevronLeft :size="20" />
       </button>
       <Transition name="book-caption" mode="out-in">
@@ -91,12 +91,12 @@ function finishSwipe(event: TouchEvent) {
           <p>{{ current.creator }}</p>
         </div>
       </Transition>
-      <button class="icon-button spotlight-arrow" aria-label="下一本" @click="move(1)">
+      <button v-if="items.length > 1" class="icon-button spotlight-arrow" aria-label="下一本" @click="move(1)">
         <ChevronRight :size="20" />
       </button>
     </div>
     <div class="spotlight-bottom">
-      <span class="spotlight-dots">
+      <span v-if="items.length > 1" class="spotlight-dots">
         <button
           v-for="(item, index) in items"
           :key="item.id"

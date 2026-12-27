@@ -292,9 +292,9 @@ onBeforeUnmount(() => {
           <component :is="collection.icon" :size="18" /><span>{{ collection.name }}</span><small>{{ collection.count }}</small>
         </button>
       </div>
-      <RouterLink class="private-nav" to="/library"><BookOpen :size="19" />我的电子书<ArrowUpRight :size="15" /></RouterLink>
+      <RouterLink class="private-nav" to="/library"><BookOpen :size="19" />我的电子书<ChevronRight :size="15" /></RouterLink>
       <div class="sidebar-bottom">
-        <a :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer"><ArrowUpRight :size="17" />博客</a>
+        <a :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">博客<ArrowUpRight :size="15" /></a>
         <span>{{ siteConfig.owner }}</span>
       </div>
     </aside>
@@ -437,7 +437,7 @@ onBeforeUnmount(() => {
         </article>
       </div>
     </BaseDialog>
-    <BaseDialog :open="aboutOpen" title="关于书架" @close="aboutOpen = false">
+    <BaseDialog :open="aboutOpen" title="关于书架" compact @close="aboutOpen = false">
       <div class="about-copy">
         <BookOpen :size="30" />
         <h2>{{ siteConfig.name }}</h2>

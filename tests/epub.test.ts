@@ -8,6 +8,7 @@ import type { PrivateBook } from '../src/domain/ebook-file.ts'
 import { defaultReaderPreferences } from '../src/domain/reader-preferences.ts'
 import {
   buildEpubTypographyStyles,
+  ensureUsableEpubToc,
   flattenEpubToc,
   normalizeEpubNavigation,
   openLocalEpub,
@@ -459,6 +460,9 @@ test('EPUB 字体字重与样式构建区分可变字体与静态字体', () => 
   assert.equal(scrolled['p.reader-paragraph']['margin-left'], '0 !important')
   assert.equal(scrolled['p.reader-paragraph']['margin-right'], '0 !important')
   assert.equal(scrolled['p.reader-paragraph']['margin-bottom'], '.7em !important')
+  assert.equal(scrolled['p.reader-aligned-paragraph']['margin-bottom'], '.75em !important')
+  assert.equal(scrolled[':root body :is(aside[type="footnote"], aside[epub\\:type~="footnote"], aside[role="doc-footnote"], aside.duokan-footnote-content)'].display, 'none !important')
+  assert.equal(withFace.body['touch-action'], 'pan-y pinch-zoom')
   assert.equal(scrolled[':root body img']['-webkit-user-drag'], 'none')
   const serialized = serializeEpubCssRules(scrolled)
   assert.ok(serialized.includes('padding-left:48px !important'))
@@ -548,4 +552,19 @@ test('分页模式仅允许当前双栏视口内的元素参与 Tab 焦点，切
   assert.equal(offScreen.getAttribute('tabindex'), null)
   assert.equal(customFocusable.getAttribute('tabindex'), '0')
   assert.equal(explicitHidden.getAttribute('tabindex'), '-1')
+})
+
+test('单条无效目录的 EPUB 按 spine 补全可用章节目录，多条目录保持原样', () => {
+  const single = [{ id: 'start', href: 'titlepage.xhtml', label: 'Start' }]
+  const fallback = ensureUsableEpubToc(single, ['titlepage.xhtml', 'part1.xhtml', 'part2.xhtml'])
+  assert.deepEqual(fallback.map(item => [item.label, item.href]), [
+    ['封面', 'titlepage.xhtml'],
+    ['第 1 部分', 'part1.xhtml'],
+    ['第 2 部分', 'part2.xhtml'],
+  ])
+  const normal = [
+    { id: 'c1', href: 'ch1.xhtml', label: '第一章' },
+    { id: 'c2', href: 'ch2.xhtml', label: '第二章' },
+  ]
+  assert.equal(ensureUsableEpubToc(normal, ['ch1.xhtml', 'ch2.xhtml']), normal)
 })

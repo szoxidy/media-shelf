@@ -8,6 +8,7 @@ import type { RenditionOptions } from 'epubjs/types/rendition'
 import type { PrivateBook } from '../domain/ebook-file.ts'
 import {
   buildEpubTypographyStyles,
+  ensureUsableEpubToc,
   flattenEpubToc,
   normalizeEpubNavigation,
   openLocalEpub,
@@ -15,6 +16,7 @@ import {
   resolveEpubLinkTarget,
   serializeEpubCssRules,
 } from '../domain/epub-source.ts'
+import { classifyReaderTouch } from '../domain/reader-gestures.ts'
 import { buildEpubThemeStyles, readerThemes } from '../domain/reader-appearance.ts'
 import type { ReaderTheme } from '../domain/reader-appearance.ts'
 import { isSystemReaderFont, readerFontFamily, readerTypographyWeight } from '../domain/reader-fonts.ts'
@@ -88,6 +90,9 @@ interface UseEpubReaderOptions {
   onDismissPanels: () => void
   onAnnotationOpen: () => void
   onLayoutSettled: () => void
+  onToggleChrome?: () => void
+  onScrollDirection?: (direction: 'down' | 'up') => void
+  hasOpenPanel?: () => boolean
 }
 
 export function useEpubReader({
@@ -102,6 +107,9 @@ export function useEpubReader({
   onDismissPanels,
   onAnnotationOpen,
   onLayoutSettled,
+  onToggleChrome,
+  onScrollDirection,
+  hasOpenPanel,
 }: UseEpubReaderOptions) {
   const loading = ref(false)
   const ready = ref(false)
@@ -110,6 +118,7 @@ export function useEpubReader({
   const turning = ref(false)
   const atStart = ref(true)
   const atEnd = ref(false)
+  const atSectionEnd = ref(false)
   const toc = ref<NavItem[]>([])
   const currentSection = ref('')
   const visibleCfi = ref('')
@@ -121,7 +130,8 @@ export function useEpubReader({
   let book: Book | undefined
   let rendition: EpubRenditionInternal | undefined
   let formatter = new EpubTextFormatter()
-  let pageTouch: { x: number; y: number } | null = null
+  let lastScrollTop = 0
+  let hostTouchCleanup: (() => void) | undefined
   let typographyFrame = 0
   let structuralTimer: ReturnType<typeof setTimeout> | undefined
   let anchorSettleTimer: ReturnType<typeof setTimeout> | undefined
@@ -233,6 +243,20 @@ export function useEpubReader({
         : undefined,
     )
   })
+  const currentChapterLabel = computed(() => {
+    const href = currentChapter.value
+    return (href ? flatToc.value.find(entry => entry.href === href)?.label : undefined)?.trim() || ''
+  })
+  const nextChapterLabel = computed(() => {
+    const currentIndex = currentSection.value ? book?.spine.get(currentSection.value)?.index : undefined
+    if (currentIndex === undefined) return '前往下一章'
+    const nextEntry = flatToc.value.find(entry => {
+      const idx = book?.spine.get(entry.href)?.index
+      return idx !== undefined && idx > currentIndex
+    })
+    const label = nextEntry?.label.trim()
+    return label ? `下一章：${label}` : '前往下一章'
+  })
 
   async function ensureReaderFont(fontKey: ReaderFontKey, isCurrent: () => boolean) {
     if (isSystemReaderFont(fontKey)) return null
@@ -304,6 +328,41 @@ export function useEpubReader({
     syncVisibleFocusables()
   }
 
+  function updateScrollState(detectDirection = false) {
+    if (!isScrolledFlow()) {
+      atSectionEnd.value = false
+      return
+    }
+    const container = rendition?.manager?.container
+    if (!container) {
+      atSectionEnd.value = false
+      return
+    }
+    const top = Math.max(0, container.scrollTop)
+    const remaining = container.scrollHeight - container.clientHeight - top
+    atSectionEnd.value = ready.value && !turning.value && remaining <= 48
+    if (detectDirection && ready.value && !reflowing.value && !turning.value) {
+      const delta = top - lastScrollTop
+      if (top > 40 && delta > 18) {
+        onScrollDirection?.('down')
+        lastScrollTop = top
+      } else if (top <= 16 || delta < -32) {
+        onScrollDirection?.('up')
+        lastScrollTop = top
+      }
+    } else {
+      lastScrollTop = top
+    }
+  }
+
+  function handleContainerScroll() {
+    if (isScrolledFlow()) {
+      updateScrollState(true)
+      return
+    }
+    guardPaginatedContainerScroll()
+  }
+
   function updateLocation(location: ReaderLocation) {
     lastLocation = location
     const { start, end } = location
@@ -314,6 +373,7 @@ export function useEpubReader({
     atStart.value = location.atStart
     atEnd.value = location.atEnd
     syncVisibleFocusables()
+    updateScrollState(false)
   }
 
   function applyInPlaceTypography(isCurrent: () => boolean) {
@@ -347,7 +407,7 @@ export function useEpubReader({
     typographyFrame = requestAnimationFrame(() => applyInPlaceTypography(isCurrent))
   }
 
-  const containerBinding = createEpubContainerBinding(clearLockedAnchor, guardPaginatedContainerScroll)
+  const containerBinding = createEpubContainerBinding(clearLockedAnchor, handleContainerScroll)
 
   function scheduleLayout() {
     if (!rendition || !ready.value) {
@@ -447,6 +507,86 @@ export function useEpubReader({
     }
   }
 
+  const INTERACTIVE_TOUCH_TARGET = 'a, button, input, select, textarea, summary, details, video, audio, [role="button"]'
+
+  function bindTouchSurface(
+    target: Document | HTMLElement,
+    resolveTapX: (touch: Touch) => number,
+    hasSelection: () => boolean,
+  ) {
+    let gesture: { startX: number; startY: number; startedAt: number; blocked: boolean } | null = null
+
+    const onTouchStart = (event: Event) => {
+      const touchEvent = event as TouchEvent
+      if (touchEvent.touches.length !== 1) {
+        gesture = null
+        return
+      }
+      const touch = touchEvent.touches[0]
+      const blocked = Boolean(hasOpenPanel?.())
+        || Boolean((touchEvent.target as Element | null)?.closest?.(INTERACTIVE_TOUCH_TARGET))
+      gesture = {
+        startX: touch.screenX,
+        startY: touch.screenY,
+        startedAt: performance.now(),
+        blocked,
+      }
+    }
+
+    const onTouchMove = (event: Event) => {
+      const touchEvent = event as TouchEvent
+      if (!gesture || gesture.blocked || touchEvent.touches.length !== 1) {
+        if (touchEvent.touches.length > 1) gesture = null
+        return
+      }
+      if (preferences.value.flow !== 'paginated' || hasSelection()) return
+      const touch = touchEvent.touches[0]
+      const dx = Math.abs(touch.screenX - gesture.startX)
+      const dy = Math.abs(touch.screenY - gesture.startY)
+      if (dx > 12 && dx > dy * 1.1) {
+        touchEvent.preventDefault()
+      }
+    }
+
+    const onTouchCancel = () => { gesture = null }
+
+    const onTouchEnd = (event: Event) => {
+      const touchEvent = event as TouchEvent
+      const current = gesture
+      gesture = null
+      if (!current || current.blocked || touchEvent.touches.length > 0 || hasSelection()) return
+      const touch = touchEvent.changedTouches[0]
+      if (!touch) return
+      const action = classifyReaderTouch({
+        startX: current.startX,
+        startY: current.startY,
+        endX: touch.screenX,
+        endY: touch.screenY,
+        durationMs: performance.now() - current.startedAt,
+        viewportWidth: host.value?.clientWidth || window.innerWidth,
+        tapX: resolveTapX(touch),
+        flow: preferences.value.flow,
+      })
+      if (action === 'next' || action === 'prev') {
+        touchEvent.preventDefault()
+        void turn(action)
+      } else if (action === 'toggle-chrome') {
+        onToggleChrome?.()
+      }
+    }
+
+    target.addEventListener('touchstart', onTouchStart, { passive: true })
+    target.addEventListener('touchmove', onTouchMove, { passive: false })
+    target.addEventListener('touchend', onTouchEnd, { passive: false })
+    target.addEventListener('touchcancel', onTouchCancel, { passive: true })
+    return () => {
+      target.removeEventListener('touchstart', onTouchStart)
+      target.removeEventListener('touchmove', onTouchMove)
+      target.removeEventListener('touchend', onTouchEnd)
+      target.removeEventListener('touchcancel', onTouchCancel)
+    }
+  }
+
   async function prepareContents(contents: Contents) {
     const face = loadedReaderFont(preferences.value.font)
     syncEpubFontFace(contents.document, preferences.value.font, face ?? undefined)
@@ -498,22 +638,15 @@ export function useEpubReader({
     for (const eventName of ['pointerdown', 'keydown', 'scroll']) {
       contents.document.addEventListener(eventName, onActivity, { passive: true, capture: true })
     }
-    contents.document.addEventListener('touchstart', event => {
-      const touch = event.touches[0]
-      pageTouch = event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY } : null
-    }, { passive: true })
-    contents.document.addEventListener('touchend', event => {
-      const start = pageTouch
-      pageTouch = null
-      if (!start || preferences.value.flow !== 'paginated' || contents.window.getSelection()?.toString()) return
-      const touch = event.changedTouches[0]
-      const dx = touch.clientX - start.x
-      const dy = touch.clientY - start.y
-      if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) {
-        event.preventDefault()
-        void turn(dx < 0 ? 'next' : 'prev')
-      }
-    }, { passive: false })
+    bindTouchSurface(
+      contents.document,
+      touch => {
+        const frameRect = contents.window.frameElement?.getBoundingClientRect()
+        const hostRect = host.value?.getBoundingClientRect()
+        return frameRect && hostRect ? (frameRect.left + touch.clientX) - hostRect.left : touch.clientX
+      },
+      () => Boolean(contents.window.getSelection()?.toString()),
+    )
     formatter.format(contents, preferences.value)
     syncVisibleFocusables([contents])
     if (face) await contents.document.fonts.load(`${preferences.value.fontSize}px "${face.family}"`).catch(() => {})
@@ -529,12 +662,15 @@ export function useEpubReader({
     clearTimeout(structuralTimer)
     clearLockedAnchor()
     containerBinding.unbind()
+    hostTouchCleanup?.()
+    hostTouchCleanup = undefined
     rendition?.destroy()
     book?.destroy()
     rendition = undefined
     book = undefined
     formatter = new EpubTextFormatter()
     anchor = ''
+    lastScrollTop = 0
     lastRenderedWidth = 0
     lastRenderedHeight = 0
     lastLocation = undefined
@@ -550,6 +686,7 @@ export function useEpubReader({
     chapterProgress.value = 0
     atStart.value = true
     atEnd.value = false
+    atSectionEnd.value = false
   }
 
   watch(
@@ -633,16 +770,32 @@ export function useEpubReader({
       }
       if (!isCurrentBook()) return
       containerBinding.bind(rendition.manager?.container)
+      if (host.value && typeof host.value.addEventListener === 'function') {
+        hostTouchCleanup = bindTouchSurface(
+          host.value,
+          touch => {
+            const hostRect = host.value?.getBoundingClientRect()
+            return hostRect ? touch.clientX - hostRect.left : touch.clientX
+          },
+          () => Boolean(globalThis.getSelection?.()?.toString()),
+        )
+      }
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       if (!isCurrentBook()) return
       const navigation = await book.loaded.navigation
       if (!isCurrentBook()) return
-      toc.value = normalizeEpubNavigation(
+      const normalizedToc = normalizeEpubNavigation(
         navigation.toc,
         book.path.resolve('.'),
         href => Boolean(book?.spine.get(href)),
       )
+      const spineItems = (book.spine as unknown as { spineItems?: Array<{ href?: string }> }).spineItems ?? []
+      toc.value = ensureUsableEpubToc(
+        normalizedToc,
+        spineItems.map(item => item.href || ''),
+      )
       ready.value = true
+      updateScrollState(false)
       if (lastLocation) saveLocation(lastLocation)
     } catch (cause) {
       if (isCurrentBook()) {
@@ -681,6 +834,10 @@ export function useEpubReader({
       if ('href' in target) {
         await active.display(target.href)
         if (!isCurrent()) return false
+        if (isScrolledFlow() && !target.href.includes('#') && active.manager?.container) {
+          active.manager.container.scrollTop = 0
+          lastScrollTop = 0
+        }
         if (snapFragment(target.href)) await active.reportLocation()
       } else {
         await active[target.direction]()
@@ -708,6 +865,7 @@ export function useEpubReader({
     } finally {
       if (isCurrent()) {
         turning.value = false
+        updateScrollState(false)
         if (reflowing.value) scheduleLayout()
       }
     }
@@ -720,6 +878,21 @@ export function useEpubReader({
   async function turn(direction: 'next' | 'prev') {
     annotations.clear()
     if (turning.value || reflowing.value || (direction === 'next' ? atEnd.value : atStart.value)) return
+    if (isScrolledFlow() && book) {
+      const currentIndex = currentSection.value
+        ? book.spine.get(currentSection.value)?.index
+        : lastLocation?.start.index
+      const spineItems = (book.spine as unknown as { spineItems?: Array<{ href?: string }> }).spineItems ?? []
+      if (currentIndex !== undefined) {
+        const targetIndex = currentIndex + (direction === 'next' ? 1 : -1)
+        const targetHref = spineItems[targetIndex]?.href
+        if (targetHref) {
+          atSectionEnd.value = false
+          await move({ href: targetHref })
+          return
+        }
+      }
+    }
     await move({ direction })
   }
 
@@ -737,6 +910,9 @@ export function useEpubReader({
     turning,
     atStart,
     atEnd,
+    atSectionEnd,
+    currentChapterLabel,
+    nextChapterLabel,
     position,
     chapterProgress,
     flatToc,

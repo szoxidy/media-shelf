@@ -191,11 +191,14 @@ export function enhanceEpubTypographyDom(contents: Contents, prePaginated: boole
     if (
       text.length > 0 &&
       !isShortBoldLabel &&
-      !['center', 'right', 'end'].includes(align) &&
       !paragraph.closest('blockquote, figure, figcaption, table') &&
       !paragraph.querySelector('img, svg')
     ) {
-      paragraph.classList.add('reader-paragraph')
+      if (['center', 'right', 'end'].includes(align)) {
+        paragraph.classList.add('reader-aligned-paragraph')
+      } else {
+        paragraph.classList.add('reader-paragraph')
+      }
     }
   }
 }

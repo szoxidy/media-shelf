@@ -18,10 +18,11 @@ function hide() {
   active = null
 }
 function show(event: Event) {
-  if (event instanceof PointerEvent && event.pointerType === 'touch') return
+  if ((event instanceof PointerEvent && event.pointerType === 'touch') || !matchMedia('(hover: hover) and (pointer: fine)').matches) return
   if (!(event.target instanceof Element)) return
   const target = event.target.closest<HTMLElement>('[data-tooltip], [title]')
   if (!target || target === active || !target.isConnected) return
+  if (event.type === 'focusin' && !target.matches(':focus-visible')) return
   const message = target.dataset.tooltip || target.title
   if (!message) return
   hide()

@@ -139,4 +139,8 @@ test('顶部推荐区点两侧封面切换居中，点当前居中封面直接�
   assert.match(html, /class="[^"]*is-current[^"]*spotlight-book[^"]*"[^>]*aria-label="查看《乙书》"[^>]*aria-pressed="true"/)
   assert.match(html, /spotlight-book"[^>]*aria-label="选中《甲书》"[^>]*aria-pressed="false"/)
   assert.match(html, /spotlight-book"[^>]*aria-label="选中《丙书》"[^>]*aria-pressed="false"/)
+
+  const singleHtml = await renderToString(h(ShelfSpotlight, { items: [items[0]] }))
+  assert.doesNotMatch(singleHtml, /spotlight-arrow/)
+  assert.doesNotMatch(singleHtml, /spotlight-dots/)
 })

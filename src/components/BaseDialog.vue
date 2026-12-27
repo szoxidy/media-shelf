@@ -6,16 +6,23 @@ const props = defineProps<{
   open: boolean
   title: string
   wide?: boolean
+  compact?: boolean
 }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const closing = ref(false)
 
+function openDialog() {
+  closing.value = false
+  dialog.value?.showModal()
+  dialog.value?.focus({ preventScroll: true })
+}
+
 watch(() => props.open, value => {
-  if (value) { closing.value = false; dialog.value?.showModal() }
+  if (value) openDialog()
   else dialog.value?.close()
 })
-onMounted(() => { if (props.open) dialog.value?.showModal() })
+onMounted(() => { if (props.open) openDialog() })
 onBeforeUnmount(() => dialog.value?.close())
 
 async function requestClose() {
@@ -37,7 +44,7 @@ function backdrop(event: MouseEvent) {
 
 <template>
   <Teleport to="body">
-    <dialog ref="dialog" class="dialog" :class="{ 'dialog--wide': wide, 'dialog--closing': closing }" :aria-label="title" @cancel.prevent="requestClose" @click="backdrop">
+    <dialog ref="dialog" class="dialog" :class="{ 'dialog--wide': wide, 'dialog--compact': compact, 'dialog--closing': closing }" tabindex="-1" :aria-label="title" @cancel.prevent="requestClose" @click="backdrop">
       <button class="dialog-close icon-button" :aria-label="`关闭${title}`" @click="requestClose"><X :size="19" /></button>
       <div class="dialog-content"><slot /></div>
     </dialog>

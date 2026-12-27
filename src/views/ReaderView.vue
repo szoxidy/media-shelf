@@ -34,6 +34,8 @@ const stageWidth = ref(0)
 const tocOpen = ref(false)
 const settingsOpen = ref(false)
 const settingsTab = ref<'type' | 'theme'>('type')
+const chromeHidden = ref(false)
+const compactViewport = computed(() => stageWidth.value > 0 && stageWidth.value <= 760)
 
 const {
   preferences,
@@ -106,11 +108,32 @@ const epub = useEpubReader({
   onDismissPanels: closePanels,
   onAnnotationOpen: () => { settingsOpen.value = false; tocOpen.value = false },
   onLayoutSettled: finishLayout,
+  onToggleChrome: () => {
+    if (compactViewport.value && readerReady.value && file.value?.format === 'epub') {
+      chromeHidden.value = !chromeHidden.value
+    }
+  },
+  onScrollDirection: direction => {
+    if (!compactViewport.value || file.value?.format !== 'epub' || preferences.value.flow !== 'scrolled-doc') return
+    if (tocOpen.value || settingsOpen.value) return
+    chromeHidden.value = direction === 'down'
+  },
+  hasOpenPanel: () => settingsOpen.value || tocOpen.value || Boolean(epub.annotation.value),
 })
 
 const readerReady = computed(() => file.value?.format === 'pdf' ? pdfReady.value : epub.ready.value)
 const isLoading = computed(() => bookLoading.value || (file.value?.format === 'epub' && epub.loading.value))
 const activeError = computed(() => bookError.value || epub.error.value)
+const showChrome = computed(() =>
+  !compactViewport.value
+  || !chromeHidden.value
+  || tocOpen.value
+  || settingsOpen.value
+  || isLoading.value
+  || Boolean(activeError.value)
+  || file.value?.format !== 'epub',
+)
+watch(compactViewport, compact => { if (!compact) chromeHidden.value = false })
 const { elapsed: sessionTime, paused: timerPaused, error: timerError, activity: readingActivity } =
   useReadingSession(computed(() => file.value?.id || null), readerReady)
 const timerParts = computed(() => readingDurationParts(sessionTime.value))
@@ -123,6 +146,7 @@ async function loadBook(bookId: string) {
   bookError.value = ''
   tocOpen.value = false
   settingsOpen.value = false
+  chromeHidden.value = false
   finishLayout()
   bookLoading.value = true
   try {
@@ -262,7 +286,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="reader-view" :data-reader-theme="readerTheme" :data-reader-font="preferences.font" :style="appearance" aria-labelledby="reader-title" @pointerdown.capture="dismissPanels">
+  <main class="reader-view" :class="{ 'reader-view--overlay-chrome': compactViewport && file?.format === 'epub', 'reader-view--immersive': !showChrome }" :data-reader-theme="readerTheme" :data-reader-font="preferences.font" :style="appearance" aria-labelledby="reader-title" @pointerdown.capture="dismissPanels">
     <div class="reader-shell" @pointerdown.passive="readingActivity" @scroll.capture.passive="readingActivity">
       <header class="reader-heading">
         <button class="icon-button reader-back" aria-label="返回" title="返回" @click="leaveReader"><ArrowLeft :size="18" :stroke-width="1.5" /></button>
@@ -286,6 +310,18 @@ onBeforeUnmount(() => {
         <PdfDocument v-if="file?.format === 'pdf'" ref="pdfReader" :key="file.id" :file="file.blob" :book-id="file.id" :night="palette.dark" :spread="doublePage" @ready="pdfReady = true" @rendered="finishLayout" />
         <div v-show="file?.format === 'epub'" class="reader-page" @pointerdown="settingsOpen = false; tocOpen = false"><div ref="host" class="epub-viewer"></div></div>
         <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--next" aria-label="右侧下一页" title="下一页 →" :disabled="!readerReady || epub.turning.value || epub.atEnd.value" @click="turn('next')"><ChevronRight :size="24" /></button>
+        <Transition name="reader-panel">
+          <div v-if="file?.format === 'epub' && preferences.flow === 'scrolled-doc' && readerReady && epub.atSectionEnd.value && !tocOpen && !settingsOpen" class="reader-chapter-end" role="status">
+            <span>{{ epub.atEnd.value ? '已读完最后一章' : '已到本章末尾' }}</span>
+            <button v-if="!epub.atEnd.value" class="reader-chapter-next" :disabled="epub.turning.value" @click="turn('next')">
+              <span>{{ epub.nextChapterLabel.value }}</span><ChevronRight :size="15" />
+            </button>
+          </div>
+        </Transition>
+        <div v-if="file?.format === 'epub' && readerReady && !showChrome" class="reader-immersive-status" aria-hidden="true">
+          <span>{{ epub.currentChapterLabel.value || headingTitle }}</span>
+          <span>{{ preferences.flow === 'paginated' ? epub.position.value : `${Math.round(epub.chapterProgress.value * 100)}%` }}</span>
+        </div>
       </div>
 
       <ReaderAnnotationPopover :annotation="epub.annotation.value" @close="epub.clearAnnotation()" />

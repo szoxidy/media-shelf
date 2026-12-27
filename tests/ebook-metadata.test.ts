@@ -35,3 +35,40 @@ test('元数据年份、出版社和 HTML 简介按边界清洗', () => {
     summary: undefined, cover: undefined, tags: undefined, extractedVersion: 1,
   })
 })
+
+test('过滤占位与哈希垃圾元数据，清洗导出时间戳、重复作者与长双语括号作者', () => {
+  const hashFallback = mergeEbookMetadata('示例心理学 (合成作者) (z-library.sk, 1lib.sk, z-lib.sk).epub', {
+    title: 'e0a4edb698cf4aeaae939a63d7e3022c',
+    creator: 'acer',
+  })
+  assert.equal(hashFallback.title, '示例心理学')
+  assert.equal(hashFallback.creator, '合成作者')
+
+  const unknownFallback = mergeEbookMetadata('示例关系 (第8版) = Sample Relations ([美] 林墨 (Lin Mo) 著 王译 译) (z-library.sk, 1lib.sk, z-lib.sk).epub', {
+    title: 'Unknown',
+    creator: 'Unknown',
+  })
+  assert.equal(unknownFallback.title, '示例关系 (第8版)')
+  assert.equal(unknownFallback.subtitle, 'Sample Relations')
+  assert.equal(unknownFallback.creator, '[美] 林墨 (Lin Mo) 王译')
+
+  const timestamped = mergeEbookMetadata('示例复利 (合成作者).epub', {
+    title: '示例复利：六步成长法_简体中文_2026-10-31_14-40-04',
+    creator: '林墨 [林墨]',
+  })
+  assert.equal(timestamped.title, '示例复利')
+  assert.equal(timestamped.subtitle, '六步成长法')
+  assert.equal(timestamped.creator, '林墨')
+
+  const bilingualPdf = cleanEbookFilename('示例书名：很长的副标题说明 (林墨 Lin Mo Sample) (Z-Library).pdf')
+  assert.equal(bilingualPdf.title, '示例书名')
+  assert.equal(bilingualPdf.subtitle, '很长的副标题说明')
+  assert.equal(bilingualPdf.creator, '林墨 Lin Mo Sample')
+
+  const nestedRolePdf = cleanEbookFilename('示例判断：偏差分析 ([美]林墨 等-王译 等(译)) (Z-Library).pdf')
+  assert.equal(nestedRolePdf.title, '示例判断')
+  assert.equal(nestedRolePdf.subtitle, '偏差分析')
+  assert.equal(nestedRolePdf.creator, '[美] 林墨 等-王译 等')
+
+  assert.equal(cleanEbookFilename('示例书 (z-library.sk, 1lib.sk, z-lib.sk)(1).epub').title, '示例书')
+})

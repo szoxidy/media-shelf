@@ -50,4 +50,6 @@
   .media-card--list .card-title { font-size: 15px; }
   .card-author, .card-subtitle { font-size: 11px; }
   .card-description { font-size: 12px; }
+  .about-copy h2 { font-size: 19px; }
+  .detail-copy h2 { font-size: 20px; }
 }

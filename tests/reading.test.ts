@@ -12,9 +12,10 @@ import {
   safeChapterProgress,
   usesDoublePage,
 } from '../src/domain/reader-layout.ts'
-import { WheelPagination } from '../src/domain/reader-gestures.ts'
+import { classifyReaderTouch, WheelPagination } from '../src/domain/reader-gestures.ts'
 import {
   buildReadingCalendarPeriods,
+  buildRecentReadingCalendarPeriod,
   defaultSelectedDayForYear,
   monthsPerCalendarPeriod,
   normalizeSelectedDay,
@@ -168,4 +169,24 @@ test('阅读边距默认舒适居中，并在窄屏与双栏下自动保证最�
   assert.equal(effectiveReaderMargin(84, 374, false), 32)
   assert.equal(effectiveReaderMargin(84, 304, false), 18)
   assert.equal(effectiveReaderMargin(4, 800, false), 12)
+})
+
+test('移动端触摸手势区分左右滑动翻页、边区点按翻页与中央沉浸切换', () => {
+  assert.equal(classifyReaderTouch({ startX: 300, startY: 400, endX: 200, endY: 410, durationMs: 180, viewportWidth: 390, tapX: 200, flow: 'paginated' }), 'next')
+  assert.equal(classifyReaderTouch({ startX: 120, startY: 400, endX: 240, endY: 395, durationMs: 210, viewportWidth: 390, tapX: 240, flow: 'paginated' }), 'prev')
+  assert.equal(classifyReaderTouch({ startX: 200, startY: 400, endX: 215, endY: 220, durationMs: 200, viewportWidth: 390, tapX: 215, flow: 'paginated' }), null)
+  assert.equal(classifyReaderTouch({ startX: 50, startY: 400, endX: 52, endY: 401, durationMs: 110, viewportWidth: 390, tapX: 52, flow: 'paginated' }), 'prev')
+  assert.equal(classifyReaderTouch({ startX: 340, startY: 400, endX: 338, endY: 402, durationMs: 110, viewportWidth: 390, tapX: 338, flow: 'paginated' }), 'next')
+  assert.equal(classifyReaderTouch({ startX: 195, startY: 400, endX: 196, endY: 401, durationMs: 110, viewportWidth: 390, tapX: 196, flow: 'paginated' }), 'toggle-chrome')
+  assert.equal(classifyReaderTouch({ startX: 300, startY: 400, endX: 180, endY: 405, durationMs: 180, viewportWidth: 390, tapX: 180, flow: 'scrolled-doc' }), null)
+  assert.equal(classifyReaderTouch({ startX: 50, startY: 400, endX: 50, endY: 400, durationMs: 90, viewportWidth: 390, tapX: 50, flow: 'scrolled-doc' }), 'toggle-chrome')
+})
+
+test('移动端默认阅读热力图仅展示锚定日期所在的最近三个月', () => {
+  const dec = buildRecentReadingCalendarPeriod(2026, '2026-12-25', new Map(), '2026-12-25')
+  assert.deepEqual(dec.months.map(item => item.label), ['10月', '11月', '12月'])
+  const feb = buildRecentReadingCalendarPeriod(2026, '2026-02-10', new Map(), '2026-02-10')
+  assert.deepEqual(feb.months.map(item => item.label), ['1月', '2月', '3月'])
+  const may = buildRecentReadingCalendarPeriod(2026, '2026-05-15', new Map(), '2026-05-15')
+  assert.deepEqual(may.months.map(item => item.label), ['3月', '4月', '5月'])
 })

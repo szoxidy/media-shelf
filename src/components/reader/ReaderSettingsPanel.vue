@@ -101,12 +101,12 @@ function patch(update: Partial<ReaderPreferences>) {
             <input type="checkbox" class="reader-switch" role="switch" aria-label="跟随系统外观" :checked="preferences.theme === 'system'" @change="emit('follow-system', ($event.target as HTMLInputElement).checked)">
           </label>
         </div>
-        <div class="reader-setting-row reader-layout-setting">
+        <div v-if="stageWidth >= 760" class="reader-setting-row reader-layout-setting">
           <span>页面</span>
           <div class="reader-segments" role="group" aria-label="页面布局">
             <button :aria-pressed="preferences.pages === 'auto'" @click="emit('set-pages', 'auto')">自动</button>
             <button :aria-pressed="preferences.pages === 'single'" @click="emit('set-pages', 'single')">单页</button>
-            <button :aria-pressed="preferences.pages === 'double'" :disabled="stageWidth < 760 || (format === 'epub' && preferences.flow !== 'paginated')" @click="emit('set-pages', 'double')">双页</button>
+            <button :aria-pressed="preferences.pages === 'double'" :disabled="format === 'epub' && preferences.flow !== 'paginated'" @click="emit('set-pages', 'double')">双页</button>
           </div>
         </div>
       </div>

@@ -24,3 +24,37 @@ export class WheelPagination {
     return direction > 0 ? 'next' : 'prev'
   }
 }
+
+export interface ReaderTouchSample {
+  startX: number
+  startY: number
+  endX: number
+  endY: number
+  durationMs: number
+  viewportWidth: number
+  tapX: number
+  flow: 'paginated' | 'scrolled-doc'
+}
+
+export type ReaderTouchAction = 'next' | 'prev' | 'toggle-chrome' | null
+
+/** Classify reader touch gestures using screen coordinates so iframe scrolling cannot skew swipe deltas. */
+export function classifyReaderTouch(sample: ReaderTouchSample): ReaderTouchAction {
+  const dx = sample.endX - sample.startX
+  const dy = sample.endY - sample.startY
+  const absX = Math.abs(dx)
+  const absY = Math.abs(dy)
+
+  if (sample.flow === 'paginated' && sample.durationMs < 800 && absX >= 36 && absX > absY * 1.25) {
+    return dx < 0 ? 'next' : 'prev'
+  }
+  if (sample.durationMs < 350 && absX <= 12 && absY <= 12) {
+    if (sample.flow === 'paginated' && sample.viewportWidth > 0) {
+      const ratio = sample.tapX / sample.viewportWidth
+      if (ratio < 0.24) return 'prev'
+      if (ratio > 0.76) return 'next'
+    }
+    return 'toggle-chrome'
+  }
+  return null
+}

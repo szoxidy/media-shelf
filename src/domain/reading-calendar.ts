@@ -53,30 +53,53 @@ export function shiftCalendarDay(day: string, offsetDays: number, year: number, 
   return next
 }
 
+function buildCalendarPeriod(
+  year: number,
+  startMonth: number,
+  monthCount: number,
+  byDay: ReadonlyMap<string, { milliseconds: number }>,
+  today: string,
+): ReadingCalendarPeriod {
+  const start = new Date(year, startMonth, 1)
+  const end = new Date(year, startMonth + monthCount, 1)
+  const offset = (start.getDay() + 6) % 7
+  const count = Math.round((end.getTime() - start.getTime()) / DAY_MILLISECONDS)
+  const weeks = Math.ceil((offset + count) / 7)
+  const months = Array.from({ length: monthCount }, (_, index) => {
+    const elapsed = Math.round((new Date(year, startMonth + index, 1).getTime() - start.getTime()) / DAY_MILLISECONDS)
+    return { label: `${startMonth + index + 1}月`, column: Math.floor((offset + elapsed) / 7) + 1 }
+  })
+  const cells: ReadingHeatmapCell[] = Array.from({ length: weeks * 7 }, (_, index) => {
+    const date = new Date(year, startMonth, index - offset + 1)
+    const day = localDay(date.getTime())
+    const time = byDay.get(day)?.milliseconds ?? 0
+    return { day, time, level: readingHeatLevel(time), empty: date < start || date >= end, future: day > today }
+  })
+  return { month: startMonth, months, weeks, cells }
+}
+
 export function buildReadingCalendarPeriods(
   year: number,
   monthsPerPeriod: number,
   byDay: ReadonlyMap<string, { milliseconds: number }>,
   today: string,
 ): ReadingCalendarPeriod[] {
-  return Array.from({ length: 12 / monthsPerPeriod }, (_, index) => index * monthsPerPeriod).map(month => {
-    const start = new Date(year, month, 1)
-    const end = new Date(year, month + monthsPerPeriod, 1)
-    const offset = (start.getDay() + 6) % 7
-    const count = Math.round((end.getTime() - start.getTime()) / DAY_MILLISECONDS)
-    const weeks = Math.ceil((offset + count) / 7)
-    const months = Array.from({ length: monthsPerPeriod }, (_, index) => {
-      const elapsed = Math.round((new Date(year, month + index, 1).getTime() - start.getTime()) / DAY_MILLISECONDS)
-      return { label: `${month + index + 1}月`, column: Math.floor((offset + elapsed) / 7) + 1 }
-    })
-    const cells: ReadingHeatmapCell[] = Array.from({ length: weeks * 7 }, (_, index) => {
-      const date = new Date(year, month, index - offset + 1)
-      const day = localDay(date.getTime())
-      const time = byDay.get(day)?.milliseconds ?? 0
-      return { day, time, level: readingHeatLevel(time), empty: date < start || date >= end, future: day > today }
-    })
-    return { month, months, weeks, cells }
-  })
+  return Array.from({ length: 12 / monthsPerPeriod }, (_, index) => index * monthsPerPeriod)
+    .map(month => buildCalendarPeriod(year, month, monthsPerPeriod, byDay, today))
+}
+
+export function buildRecentReadingCalendarPeriod(
+  year: number,
+  anchorDay: string,
+  byDay: ReadonlyMap<string, { milliseconds: number }>,
+  today: string,
+  monthCount = 3,
+): ReadingCalendarPeriod {
+  const anchorMonth = anchorDay.startsWith(`${year}-`)
+    ? Math.max(0, Math.min(11, Number(anchorDay.slice(5, 7)) - 1))
+    : 11
+  const startMonth = Math.max(0, Math.min(12 - monthCount, anchorMonth - (monthCount - 1)))
+  return buildCalendarPeriod(year, startMonth, monthCount, byDay, today)
 }
 
 export function rankRecentBooks(
