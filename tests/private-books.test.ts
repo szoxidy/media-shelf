@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
 import { getPrivateBook, importPrivateBook, listPrivateBookMetadata, setTrashed, updatePrivateBookMetadata } from '../src/storage/private-books.ts'
-import { openDatabase } from '../src/storage/database.ts'
+import { openDatabase, runStoreRequest, runStoreTransaction } from '../src/storage/database.ts'
 
 test('旧标签页移出或恢复只改移出标记，保留其他标签页更新的文件名和关联', async () => {
   const file = new File(['%PDF-1.4\n旧标签页回归'], '初次导入.pdf')
@@ -83,4 +83,36 @@ test('书架元数据操作和重复导入不会开启 bookFiles 事务', async 
   const duplicate = await importPrivateBook(file)
   assert.equal(duplicate.duplicate, true)
   assert.equal(bookFileTransactions, 0)
+})
+
+test('bookFiles 以 ArrayBuffer 落盘兼容 WebKit，并兼容旧 Blob 记录读取', async () => {
+  const file = new File(['%PDF-1.4\nWebKit ArrayBuffer 存储'], 'webkit-arraybuffer.pdf')
+  const { item } = await importPrivateBook(file)
+  const stored = await runStoreRequest<{ id: string; data?: ArrayBuffer; type?: string; blob?: Blob } | undefined>(
+    'bookFiles',
+    'readonly',
+    store => store.get(item.id),
+  )
+  assert.ok(stored?.data instanceof ArrayBuffer)
+  assert.equal(stored?.type, 'application/pdf')
+  assert.equal(stored?.blob, undefined)
+  assert.equal(await (await getPrivateBook(item.id))?.blob.text(), await file.text())
+
+  // 模拟旧版只存 blob 的记录，确认平滑回读
+  await runStoreTransaction('books', 'readwrite', store => {
+    store.put({
+      id: 'legacy-blob-book',
+      filename: 'legacy.pdf',
+      format: 'pdf',
+      size: 16,
+      addedAt: '2026-01-01T00:00:00.000Z',
+      entryId: null,
+      trashed: false,
+    })
+  })
+  await runStoreTransaction('bookFiles', 'readwrite', store => {
+    store.put({ id: 'legacy-blob-book', blob: new Blob(['%PDF-1.4\nlegacy'], { type: 'application/pdf' }) })
+  })
+  const legacy = await getPrivateBook('legacy-blob-book')
+  assert.equal(await legacy?.blob.text(), '%PDF-1.4\nlegacy')
 })

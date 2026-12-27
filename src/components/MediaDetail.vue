@@ -6,7 +6,7 @@ import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'
 import SelectMenu from './SelectMenu.vue'
 import RatingInput from './RatingInput.vue'
-import { isScore, kindLabels, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
+import { isScore, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
 import { localDay } from '../domain/reading.ts'
 import { compressImageFile } from '../infrastructure/image-compression.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
@@ -41,6 +41,14 @@ watch(() => props.item, (item, previous) => {
 }, { immediate: true })
 const statuses = computed(() => shelfStatuses.map(value => ({ value, label: statusLabel({ kind: props.item?.kind || 'book', status: value }) })))
 const canEditInfo = computed(() => !props.demo && (!!props.userCreated || !!props.privateBook))
+const metaLine = computed(() => {
+  if (!props.item) return ''
+  return [props.item.creator, props.item.publisher, props.item.year].filter(Boolean).join(' · ')
+})
+const hasStateLine = computed(() => Boolean(
+  props.item
+  && (props.item.status !== 'unmarked' || props.item.score !== undefined || props.demo || props.userCreated || props.local),
+))
 function toggleInfoEditing() {
   infoEditing.value = !infoEditing.value
   if (infoEditing.value) syncInfoDraft(props.item)
@@ -87,11 +95,9 @@ function saveInfo() {
       </div>
       <div class="detail-copy">
         <header class="detail-heading">
-        <div class="detail-kicker"><span>{{ kindLabels[item.kind] }}</span><span v-if="demo" class="example-pill">示例</span><span v-else-if="userCreated" class="example-pill">自建条目</span><span v-if="local" class="example-pill">本地记录</span></div>
         <h2>{{ item.title }}</h2><p v-if="item.subtitle" class="detail-subtitle">{{ item.subtitle }}</p>
-        <p v-if="item.creator" class="detail-author">{{ item.creator }}</p>
-        <p v-if="item.publisher || item.year" class="detail-publication">{{ [item.publisher, item.year].filter(Boolean).join(' / ') }}</p>
-        <div class="detail-state"><span class="status-label" :class="`status-label--${item.status}`">{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span></div>
+        <p v-if="metaLine" class="detail-meta">{{ metaLine }}</p>
+        <div v-if="hasStateLine" class="detail-state"><span v-if="item.status !== 'unmarked'" class="status-label" :class="`status-label--${item.status}`">{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span><span v-if="demo" class="example-pill">示例</span><span v-else-if="userCreated" class="example-pill">自建</span><span v-if="local" class="example-pill">本地</span></div>
         <div v-if="item.tags.length" class="detail-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
         <div v-if="canEditInfo" class="detail-info-actions"><button class="text-button" type="button" @click="toggleInfoEditing"><PencilLine :size="14" />{{ infoEditing ? '收起编辑' : '编辑信息' }}</button><button v-if="privateBook" class="text-button" type="button" @click="emit('reextract')"><RefreshCw :size="14" />重新识别</button></div>
         </header>

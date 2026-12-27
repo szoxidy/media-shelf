@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import 'fake-indexeddb/auto'
-import { recordReadingTime, listReadingDays } from '../src/storage/reading-log.ts'
+import { recordReadingChars, recordReadingTime, listReadingDays } from '../src/storage/reading-log.ts'
 import { runStoreTransaction } from '../src/storage/database.ts'
 
 test('阅读记录的 updatedAt 不会被较早区间回拨', async () => {
@@ -25,8 +25,20 @@ test('读取阅读记录会等待已经开始的在途写入', async () => {
     day: '2026-12-02',
     bookId: 'book-in-flight',
     milliseconds: 100,
+    slots: [0, 100, 0, 0],
     updatedAt: start + 100,
   })
+})
+
+test('记录已读字数按日期和书籍累加且不覆盖时长与时段', async () => {
+  const start = new Date(2026, 11, 4, 21).getTime()
+  await recordReadingTime('book-chars', { start, end: start + 60_000 })
+  await recordReadingChars('book-chars', '2026-12-04', 420)
+  await recordReadingChars('book-chars', '2026-12-04', 180)
+  const record = (await listReadingDays()).find(item => item.id === '2026-12-04:book-chars')
+  assert.equal(record?.milliseconds, 60_000)
+  assert.equal(record?.chars, 600)
+  assert.deepEqual(record?.slots, [0, 0, 0, 60_000])
 })
 
 test('排队中的同书写入各计一次，并保持不同书籍分开', async () => {

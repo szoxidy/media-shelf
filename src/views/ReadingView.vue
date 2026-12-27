@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, ChevronLeft, ChevronRight, ChevronDown, CalendarDays, LockKeyhole } from '@lucide/vue'
+import {
+  BookOpen, BookPlus, Calendar, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronLeft, ChevronRight,
+  Clock, Flame, LibraryBig, LockKeyhole, Type,
+} from '@lucide/vue'
 import PageHeader from '../components/PageHeader.vue'
 import CoverImage from '../components/CoverImage.vue'
 import { bookCatalog } from '../catalog.ts'
 import type { BookEdition } from '../domain/book-display.ts'
-import { localDay, readingDuration, readingDurationParts, summarizeReading } from '../domain/reading.ts'
+import {
+  computeReadingInsights,
+  formatCharCount,
+  formatChineseDate,
+  formatLastReadDay,
+  localDay,
+  readingDuration,
+  readingDurationParts,
+  summarizeReading,
+} from '../domain/reading.ts'
 import type { ReadingDay } from '../domain/reading.ts'
 import {
   buildReadingCalendarPeriods,
@@ -41,6 +53,7 @@ let calendarFrame = 0
 let active = true
 
 const summary = computed(() => summarizeReading(days.value))
+const insights = computed(() => computeReadingInsights(days.value, today.value))
 const selected = computed(() => summary.value.byDay.get(selectedDay.value))
 const duration = computed(() => {
   const [main, ...rest] = readingDurationParts(summary.value.milliseconds)
@@ -52,12 +65,29 @@ const selectedBooks = computed(() => (selected.value?.records ?? []).map(record 
   const edition = editions.value.get(record.bookId)
   return { ...record, ...edition, title: edition?.title ?? '已移出的书籍' }
 }))
+const shareRows = computed(() => insights.value.bookShares.map(share => {
+  const edition = editions.value.get(share.bookId)
+  return {
+    ...share,
+    edition,
+    title: edition?.title ?? '已移出的书籍',
+    disabled: !edition || edition.book.trashed,
+    percent: Math.max(1, Math.round(share.ratio * 100)),
+  }
+}))
 const periods = computed(() => {
   if (compactCalendar.value && !expandMobileCalendar.value) {
     return [buildRecentReadingCalendarPeriod(year.value, selectedDay.value, summary.value.byDay, today.value, 3)]
   }
   return buildReadingCalendarPeriods(year.value, monthsPerPeriod.value, summary.value.byDay, today.value)
 })
+
+function shortMinutes(milliseconds: number) {
+  if (milliseconds <= 0) return ''
+  const mins = Math.round(milliseconds / 60_000)
+  if (mins >= 60) return `${(mins / 60).toFixed(1).replace(/\.0$/, '')}h`
+  return mins > 0 ? `${mins}m` : '<1m'
+}
 
 function hideDay() { tooltip.value = undefined }
 
@@ -137,21 +167,102 @@ onBeforeUnmount(() => {
 <template>
   <div class="standalone-page"><PageHeader /><main class="journal-page" aria-labelledby="journal-title">
     <div class="reading-journal">
-      <header class="journal-heading"><BookOpen :size="20" /><h1 id="journal-title">我的阅读</h1></header>
+      <header class="journal-heading"><ChartNoAxesColumn :size="20" /><h1 id="journal-title">我的阅读</h1></header>
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <div class="journal-summary">
         <div class="journal-time">
           <p>累计阅读</p>
           <div class="journal-duration"><strong>{{ duration.value }}</strong><span>{{ duration.unit }}</span><small v-if="duration.rest">{{ duration.rest }}</small></div>
-          <div class="journal-milestones"><span><BookOpen :size="14" />{{ summary.byBook.size }} 本</span><span><CalendarDays :size="14" />{{ summary.byDay.size }} 天</span></div>
+          <div class="journal-milestones">
+            <span><LibraryBig :size="14" />{{ summary.byBook.size }} 本</span>
+            <span><CalendarDays :size="14" />{{ summary.byDay.size }} 天</span>
+            <span v-if="insights.totalChars > 0"><Type :size="14" />{{ formatCharCount(insights.totalChars) }}</span>
+          </div>
         </div>
         <div class="journal-covers" :class="{ 'journal-covers--single': coverBooks.length === 1 }">
           <button v-for="(entry, index) in coverBooks" :key="entry.book.id" class="journal-cover" :style="{ '--book-index': index }" :aria-label="`继续阅读《${entry.title}》`" @click="read(entry.book.id)">
-            <CoverImage v-if="entry.item" :item="entry.item" eager /><BookOpen v-else :size="30" />
+            <CoverImage v-if="entry.item" :item="entry.item" eager /><BookOpen v-else :size="26" />
           </button>
-          <button v-if="!coverBooks.length" class="journal-cover-empty" aria-label="导入电子书" @click="router.push({ name: 'library' })"><BookOpen :size="36" /><ChevronRight :size="16" /></button>
+          <button v-if="!coverBooks.length" class="journal-cover-empty" aria-label="去导入电子书" @click="router.push({ name: 'library' })">
+            <BookPlus :size="26" />
+            <span>去导入</span>
+          </button>
         </div>
       </div>
+
+      <div class="journal-insights" aria-label="核心阅读指标">
+        <div class="journal-insight">
+          <span><Flame :size="12" />连续阅读</span>
+          <strong>{{ insights.currentStreak }} 天</strong>
+          <small>{{ insights.longestStreak > 0 ? `最长 ${insights.longestStreak} 天` : '开启第一天' }}</small>
+        </div>
+        <div class="journal-insight">
+          <span><Type :size="12" />已读字数</span>
+          <strong>{{ formatCharCount(insights.totalChars) }}</strong>
+          <small>{{ insights.charsPerMinute > 0 ? `约 ${insights.charsPerMinute} 字/分` : '阅读时自动累计' }}</small>
+        </div>
+        <div class="journal-insight">
+          <span><CalendarDays :size="12" />本月阅读</span>
+          <strong>{{ readingDuration(insights.monthMilliseconds) }}</strong>
+          <small>活跃 {{ insights.monthActiveDays }} 天</small>
+        </div>
+        <div class="journal-insight">
+          <span><Clock :size="12" />日均时长</span>
+          <strong>{{ readingDuration(insights.averageDailyMilliseconds) }}</strong>
+          <small>按活跃日计算</small>
+        </div>
+      </div>
+
+      <div class="journal-bento" aria-label="阅读分析">
+        <section class="journal-card" aria-label="近 7 天阅读趋势">
+          <header class="journal-card-head">
+            <h3>近 7 天阅读</h3>
+            <small>{{ readingDuration(insights.weekMilliseconds) }}</small>
+          </header>
+          <div class="journal-week-bars">
+            <div v-for="bar in insights.recent7Days" :key="bar.day" class="journal-week-col" :class="{ 'is-today': bar.isToday }">
+              <span class="journal-week-val">{{ shortMinutes(bar.milliseconds) }}</span>
+              <div class="journal-week-track">
+                <i class="journal-week-fill" :style="{ height: bar.milliseconds > 0 && insights.weekMaxMilliseconds > 0 ? `${Math.max(10, Math.round((bar.milliseconds / insights.weekMaxMilliseconds) * 100))}%` : '4px' }" :class="{ 'is-empty': bar.milliseconds === 0 }"></i>
+              </div>
+              <span class="journal-week-day">{{ bar.isToday ? '今' : bar.weekday }}</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="journal-card" aria-label="24 小时阅读节律">
+          <header class="journal-card-head">
+            <h3>阅读时段分布</h3>
+            <small>{{ insights.peakSlot ? `偏好 ${insights.peakSlot.label}` : '暂无记录' }}</small>
+          </header>
+          <div class="journal-rhythm">
+            <div v-for="slot in insights.timeSlots" :key="slot.key" class="journal-rhythm-row">
+              <span class="journal-rhythm-label">{{ slot.label }}<small>{{ slot.range }}</small></span>
+              <div class="journal-rhythm-track"><i :style="{ width: `${Math.round(slot.ratio * 100)}%` }"></i></div>
+              <span class="journal-rhythm-pct">{{ Math.round(slot.ratio * 100) }}%</span>
+            </div>
+          </div>
+        </section>
+
+        <section v-if="shareRows.length" class="journal-card journal-card--full" aria-label="单书投入占比">
+          <header class="journal-card-head">
+            <h3>单书投入占比</h3>
+            <small>按累计时长排行</small>
+          </header>
+          <div class="journal-shares">
+            <button v-for="row in shareRows" :key="row.bookId" class="journal-share-row" :disabled="row.disabled" @click="read(row.bookId)">
+              <div class="journal-share-top">
+                <span class="journal-share-title">{{ row.title }}</span>
+                <span class="journal-share-meta">
+                  <small v-if="row.chars > 0">{{ formatCharCount(row.chars) }} · </small>{{ readingDuration(row.milliseconds) }} · <b>{{ row.percent }}%</b>
+                </span>
+              </div>
+              <div class="journal-share-track"><i :style="{ width: `${row.percent}%` }"></i></div>
+            </button>
+          </div>
+        </section>
+      </div>
+
       <section ref="calendar" class="journal-calendar" aria-label="年度阅读热力图" @pointerleave="tooltip = undefined">
         <header class="journal-calendar-heading">
           <h3>阅读足迹</h3>
@@ -177,18 +288,28 @@ onBeforeUnmount(() => {
         <div class="journal-legend"><span>少</span><i v-for="level in [0, 1, 2, 3, 4]" :key="level" :class="`heat-${level}`"></i><span>多</span></div>
         <Transition name="heat-tip"><div v-if="tooltip" id="reading-day-tip" ref="tooltipElement" class="journal-tooltip" role="tooltip" :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"><span>{{ tooltip.day.replaceAll('-', '/') }}</span><strong>{{ readingDuration(tooltip.time) }}</strong></div></Transition>
       </section>
+
       <section class="journal-day" aria-label="当天阅读">
-        <div class="journal-day-heading"><input :value="selectedDay" type="date" aria-label="选择阅读日期" :min="`${year}-01-01`" :max="year === currentYear ? today : `${year}-12-31`" @change="selectDate"><span v-if="selected && selectedBooks.length > 1">{{ readingDuration(selected.milliseconds) }}</span></div>
+        <div class="journal-day-heading">
+          <label class="journal-date-trigger">
+            <span>{{ formatChineseDate(selectedDay) }}</span>
+            <Calendar :size="14" />
+            <input :value="selectedDay" type="date" aria-label="选择阅读日期" :min="`${year}-01-01`" :max="year === currentYear ? today : `${year}-12-31`" @change="selectDate">
+          </label>
+          <span v-if="selected">{{ readingDuration(selected.milliseconds) }}</span>
+        </div>
         <div aria-live="polite">
-          <button v-for="entry in selectedBooks" :key="entry.id" class="journal-book-row" :disabled="!entry.book || entry.book.trashed" @click="read(entry.bookId)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="20" /></span><span class="journal-book-title">{{ entry.title }}</span><small>{{ readingDuration(entry.milliseconds) }}</small><ChevronRight :size="16" /></button>
-          <p v-if="!selectedBooks.length" class="journal-empty-day"><BookOpen :size="18" /><span>没有阅读记录</span></p>
+          <button v-for="entry in selectedBooks" :key="entry.id" class="journal-book-row" :disabled="!entry.book || entry.book.trashed" @click="read(entry.bookId)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="18" /></span><span class="journal-book-title">{{ entry.title }}</span><small>{{ readingDuration(entry.milliseconds) }}</small><ChevronRight :size="16" /></button>
+          <p v-if="!selectedBooks.length" class="journal-empty-day"><CalendarDays :size="16" /><span>这一天没有阅读记录</span></p>
         </div>
       </section>
+
       <details v-if="recentBooks.length" class="journal-history">
         <summary>最近翻阅<small>{{ recentBooks.length }} 本</small><ChevronDown :size="15" /></summary>
-        <button v-for="entry in recentBooks" :key="entry.book.id" class="journal-book-row" :disabled="entry.book.trashed" @click="read(entry.book.id)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="20" /></span><span class="journal-book-title">{{ entry.title }}</span><small>{{ readingDuration(entry.time) }}</small><ChevronRight :size="16" /></button>
+        <button v-for="entry in recentBooks" :key="entry.book.id" class="journal-book-row" :disabled="entry.book.trashed" @click="read(entry.book.id)"><CoverImage v-if="entry.item" :item="entry.item" /><span v-else class="journal-book-placeholder" aria-hidden="true"><BookOpen :size="18" /></span><span class="journal-book-copy"><span class="journal-book-title">{{ entry.title }}</span><small v-if="entry.lastRead" class="journal-book-date">最近 {{ formatLastReadDay(entry.lastRead, today) }}</small></span><small>{{ readingDuration(entry.time) }}</small><ChevronRight :size="16" /></button>
       </details>
-      <footer class="journal-footer"><span><LockKeyhole :size="12" />记录存本机</span><button @click="router.push({ name: 'library' })">电子书<ChevronRight :size="13" /></button></footer>
+
+      <footer class="journal-footer"><span><LockKeyhole :size="12" />记录存本机</span><button @click="router.push({ name: 'library' })"><LibraryBig :size="13" />我的电子书<ChevronRight :size="13" /></button></footer>
     </div>
   </main></div>
 </template>

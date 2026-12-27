@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ReadingClock, localDay, splitReadingInterval, readingDuration, summarizeReading } from '../src/domain/reading.ts'
+import {
+  ReadingClock,
+  computeReadingInsights,
+  countReadableChars,
+  formatCharCount,
+  formatChineseDate,
+  formatLastReadDay,
+  localDay,
+  splitReadingInterval,
+  splitReadingSlots,
+  readingDuration,
+  summarizeReading,
+} from '../src/domain/reading.ts'
 import { ReadingSessionBuffer } from '../src/domain/reading-session.ts'
 import {
   adjacentPdfPage,
@@ -31,8 +43,9 @@ test('阅读统计按原文件和日期累计，文件移出后历史仍计入�
   ]
   const summary = summarizeReading(records)
   assert.equal(summary.milliseconds, 40_000)
-  assert.deepEqual(summary.byDay.get('2026-11-17'), { milliseconds: 17_000, records: records.slice(1) })
-  assert.deepEqual(summary.byBook.get('old-file'), { milliseconds: 35_000, lastRead: 45 })
+  assert.equal(summary.chars, 0)
+  assert.deepEqual(summary.byDay.get('2026-11-17'), { milliseconds: 17_000, chars: 0, records: records.slice(1) })
+  assert.deepEqual(summary.byBook.get('old-file'), { milliseconds: 35_000, chars: 0, lastRead: 45 })
   assert.equal(summary.byBook.size, 2)
 })
 
@@ -56,7 +69,8 @@ test('trackpad movement turns once and its momentum does not run through pages',
 
 test('spreads respect available reading width, explicit preference and scrolling', () => {
   assert.equal(usesDoublePage('auto', 1440, 'paginated'), true)
-  assert.equal(usesDoublePage('auto', 820, 'paginated'), false)
+  assert.equal(usesDoublePage('auto', 820, 'paginated'), true)
+  assert.equal(usesDoublePage('auto', 759, 'paginated'), false)
   assert.equal(usesDoublePage('double', 820, 'paginated'), true)
   assert.equal(usesDoublePage('double', 390, 'paginated'), false)
   assert.equal(usesDoublePage('single', 1600, 'paginated'), false)
@@ -189,4 +203,52 @@ test('移动端默认阅读热力图仅展示锚定日期所在的最近三个�
   assert.deepEqual(feb.months.map(item => item.label), ['1月', '2月', '3月'])
   const may = buildRecentReadingCalendarPeriod(2026, '2026-05-15', new Map(), '2026-05-15')
   assert.deepEqual(may.months.map(item => item.label), ['3月', '4月', '5月'])
+})
+
+test('阅读档案真实统计准确计算连续天数、本月时长、日均时长与最近日期', () => {
+  const records = [
+    { id: '1', day: '2026-11-28', bookId: 'a', milliseconds: 1_200_000, updatedAt: new Date(2026, 10, 28, 21, 0).getTime() },
+    { id: '2', day: '2026-11-29', bookId: 'a', milliseconds: 1_800_000, updatedAt: new Date(2026, 10, 29, 21, 0).getTime() },
+    { id: '3', day: '2026-11-30', bookId: 'a', milliseconds: 600_000, updatedAt: new Date(2026, 10, 30, 21, 0).getTime() },
+    { id: '4', day: '2026-12-26', bookId: 'b', milliseconds: 900_000, updatedAt: new Date(2026, 11, 26, 22, 0).getTime() },
+    { id: '5', day: '2026-12-27', bookId: 'b', milliseconds: 1_500_000, updatedAt: new Date(2026, 11, 27, 20, 0).getTime() },
+  ]
+  const insights = computeReadingInsights(records, '2026-12-27')
+  assert.equal(insights.currentStreak, 2)
+  assert.equal(insights.longestStreak, 3)
+  assert.equal(insights.monthMilliseconds, 2_400_000)
+  assert.equal(insights.averageDailyMilliseconds, 1_200_000)
+  assert.equal(formatLastReadDay(records[4].updatedAt, '2026-12-27'), '今天')
+  assert.equal(formatLastReadDay(records[3].updatedAt, '2026-12-27'), '昨天')
+  assert.equal(formatLastReadDay(records[0].updatedAt, '2026-12-27'), '11/28')
+})
+
+test('字数统计、时段切分、近 7 天趋势与单书占比计算准确', () => {
+  assert.equal(countReadableChars('思考，快与慢 — Thinking, Fast and Slow 2026'), 10)
+  assert.equal(formatCharCount(850), '850 字')
+  assert.equal(formatCharCount(12_340), '1.23 万字')
+  assert.equal(formatCharCount(152_000), '15.2 万字')
+  assert.equal(formatChineseDate('2026-12-27'), '2026 年 12 月 27 日')
+
+  const start = new Date(2026, 11, 26, 23, 50, 0).getTime()
+  const end = new Date(2026, 11, 27, 0, 20, 0).getTime()
+  const split = splitReadingSlots({ start, end })
+  assert.deepEqual(split, [
+    { day: '2026-12-26', milliseconds: 600_000, slots: [0, 0, 0, 600_000] },
+    { day: '2026-12-27', milliseconds: 1_200_000, slots: [1_200_000, 0, 0, 0] },
+  ])
+
+  const insights = computeReadingInsights([
+    { id: '1', day: '2026-12-26', bookId: 'a', milliseconds: 1_800_000, chars: 9_000, slots: [0, 0, 600_000, 1_200_000], updatedAt: start },
+    { id: '2', day: '2026-12-27', bookId: 'b', milliseconds: 600_000, chars: 3_000, slots: [600_000, 0, 0, 0], updatedAt: end },
+  ], '2026-12-27')
+  assert.equal(insights.totalChars, 12_000)
+  assert.equal(insights.charsPerMinute, 300)
+  assert.equal(insights.monthActiveDays, 2)
+  assert.equal(insights.recent7Days.length, 7)
+  assert.equal(insights.recent7Days[6].isToday, true)
+  assert.equal(insights.recent7Days[6].milliseconds, 600_000)
+  assert.equal(insights.peakSlot?.key, 'evening')
+  assert.equal(insights.bookShares[0].bookId, 'a')
+  assert.equal(insights.bookShares[0].ratio, 0.75)
 })

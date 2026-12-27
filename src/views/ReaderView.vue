@@ -10,14 +10,16 @@ import { useEpubReader } from '../composables/useEpubReader.ts'
 import { useReaderMotion } from '../composables/useReaderMotion.ts'
 import { useReaderPreferences } from '../composables/useReaderPreferences.ts'
 import { useReadingSession } from '../composables/useReadingSession.ts'
+import { restoreSiteThemeColor, syncBrowserThemeColor } from '../composables/useTheme.ts'
 import { formatPageTitle } from '../config/site.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
 import { WheelPagination } from '../domain/reader-gestures.ts'
 import { usesDoublePage } from '../domain/reader-layout.ts'
 import type { PageLayout } from '../domain/reader-layout.ts'
 import { formatReadingText } from '../domain/reader-text.ts'
-import { readingDuration, readingDurationParts } from '../domain/reading.ts'
+import { localDay, readingDuration, readingDurationParts } from '../domain/reading.ts'
 import { getPrivateBook } from '../storage/private-books.ts'
+import { recordReadingChars } from '../storage/reading-log.ts'
 
 const PdfDocument = defineAsyncComponent(() => import('../components/reader/PdfDocument.vue'))
 
@@ -31,11 +33,16 @@ const host = ref<HTMLElement>()
 const stage = ref<HTMLElement>()
 const pdfReader = ref<InstanceType<typeof PdfDocument>>()
 const stageWidth = ref(0)
+const viewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 900)
+const coarsePointer = ref(typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches)
 const tocOpen = ref(false)
 const settingsOpen = ref(false)
 const settingsTab = ref<'type' | 'theme'>('type')
 const chromeHidden = ref(false)
-const compactViewport = computed(() => stageWidth.value > 0 && stageWidth.value <= 760)
+const compactViewport = computed(() =>
+  (stageWidth.value > 0 && stageWidth.value <= 760)
+  || (coarsePointer.value && viewportHeight.value > 0 && viewportHeight.value <= 520),
+)
 
 const {
   preferences,
@@ -63,6 +70,10 @@ watch(title, value => { document.title = formatPageTitle(value) }, { immediate: 
 watch(() => file.value?.format, format => {
   if (format === 'pdf') settingsTab.value = 'theme'
 })
+watch([palette, compactViewport], ([currentPalette, compact]) => {
+  const surface = compact ? currentPalette.paper : currentPalette.canvas
+  syncBrowserThemeColor(surface, surface)
+}, { immediate: true })
 
 const wheel = new WheelPagination()
 const { changeLayout } = useReaderMotion(() => stage.value)
@@ -117,6 +128,9 @@ const epub = useEpubReader({
     if (!compactViewport.value || file.value?.format !== 'epub' || preferences.value.flow !== 'scrolled-doc') return
     if (tocOpen.value || settingsOpen.value) return
     chromeHidden.value = direction === 'down'
+  },
+  onReadChars: chars => {
+    if (file.value?.id && chars > 0) void recordReadingChars(file.value.id, localDay(Date.now()), chars)
   },
   hasOpenPanel: () => settingsOpen.value || tocOpen.value || Boolean(epub.annotation.value),
 })
@@ -254,9 +268,31 @@ function readWheel(event: WheelEvent) {
 let stageObserver: ResizeObserver | undefined
 let lastStageWidth = 0
 let lastStageHeight = 0
+let viewportSyncTimer: ReturnType<typeof setTimeout> | undefined
+
+function handleViewportChange() {
+  viewportHeight.value = Math.round(window.visualViewport?.height || window.innerHeight)
+  coarsePointer.value = window.matchMedia('(pointer: coarse)').matches
+  clearTimeout(viewportSyncTimer)
+  viewportSyncTimer = setTimeout(() => {
+    if (!stage.value) return
+    const width = Math.round(stage.value.clientWidth)
+    const height = Math.round(stage.value.clientHeight)
+    stageWidth.value = width
+    if (width !== lastStageWidth || height !== lastStageHeight) {
+      lastStageWidth = width
+      lastStageHeight = height
+      epub.clearAnnotation()
+      if (file.value?.format === 'epub') epub.scheduleLayout()
+    }
+  }, 120)
+}
 
 onMounted(() => {
+  window.scrollTo(0, 0)
   window.addEventListener('keydown', readKey)
+  window.addEventListener('orientationchange', handleViewportChange)
+  window.visualViewport?.addEventListener('resize', handleViewportChange)
   if (stage.value) {
     lastStageWidth = Math.round(stage.value.clientWidth)
     lastStageHeight = Math.round(stage.value.clientHeight)
@@ -279,9 +315,13 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   loadToken++
+  clearTimeout(viewportSyncTimer)
   window.removeEventListener('keydown', readKey)
+  window.removeEventListener('orientationchange', handleViewportChange)
+  window.visualViewport?.removeEventListener('resize', handleViewportChange)
   stageObserver?.disconnect()
   finishLayout()
+  restoreSiteThemeColor()
 })
 </script>
 
@@ -308,7 +348,11 @@ onBeforeUnmount(() => {
       <div ref="stage" class="reader-stage" :class="{ 'reader-stage--double': doublePage, 'reader-stage--scrolled': file?.format === 'epub' && preferences.flow === 'scrolled-doc', 'reader-stage--opening': !readerReady }" :aria-busy="!readerReady || epub.reflowing.value" @wheel="readWheel">
         <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--prev" aria-label="左侧上一页" title="上一页 ←" :disabled="!readerReady || epub.turning.value || epub.atStart.value" @click="turn('prev')"><ChevronLeft :size="24" /></button>
         <PdfDocument v-if="file?.format === 'pdf'" ref="pdfReader" :key="file.id" :file="file.blob" :book-id="file.id" :night="palette.dark" :spread="doublePage" @ready="pdfReady = true" @rendered="finishLayout" />
-        <div v-show="file?.format === 'epub'" class="reader-page" @pointerdown="settingsOpen = false; tocOpen = false"><div ref="host" class="epub-viewer"></div></div>
+        <div v-show="file?.format === 'epub'" class="reader-page" @pointerdown="settingsOpen = false; tocOpen = false">
+          <div v-if="preferences.flow === 'scrolled-doc'" class="reader-scroll-fade reader-scroll-fade--top" aria-hidden="true"></div>
+          <div ref="host" class="epub-viewer"></div>
+          <div v-if="preferences.flow === 'scrolled-doc'" class="reader-scroll-fade reader-scroll-fade--bottom" aria-hidden="true"></div>
+        </div>
         <button v-if="file?.format === 'epub' && preferences.flow === 'paginated'" class="reader-edge reader-edge--next" aria-label="右侧下一页" title="下一页 →" :disabled="!readerReady || epub.turning.value || epub.atEnd.value" @click="turn('next')"><ChevronRight :size="24" /></button>
         <Transition name="reader-panel">
           <div v-if="file?.format === 'epub' && preferences.flow === 'scrolled-doc' && readerReady && epub.atSectionEnd.value && !tocOpen && !settingsOpen" class="reader-chapter-end" role="status">

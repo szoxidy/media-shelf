@@ -164,6 +164,9 @@ export function enhanceEpubTypographyDom(contents: Contents, prePaginated: boole
   for (const image of contents.document.querySelectorAll('img')) {
     image.setAttribute('draggable', 'false')
   }
+  for (const svg of contents.document.querySelectorAll('svg[preserveAspectRatio="none"]')) {
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+  }
   if (!prePaginated) {
     for (const heading of contents.document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
       if (contents.window.getComputedStyle(heading).position === 'absolute') {

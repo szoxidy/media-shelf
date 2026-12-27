@@ -568,3 +568,113 @@ test('单条无效目录的 EPUB 按 spine 补全可用章节目录，多条目�
   ]
   assert.equal(ensureUsableEpubToc(normal, ['ch1.xhtml', 'ch2.xhtml']), normal)
 })
+
+test('滚动模式独立按章节索引计算首末边界、切章并按真实滚动比例更新进度', async t => {
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip')
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package version="2.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">multi-ch</dc:identifier><dc:title>Multi Chapter</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest><spine toc="ncx"><itemref idref="c1"/><itemref idref="c2"/></spine></package>')
+  zip.file('OEBPS/c1.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>第一章</p></body></html>')
+  zip.file('OEBPS/c2.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>第二章</p></body></html>')
+  zip.file('OEBPS/toc.ncx', '<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="multi-ch"/></head><docTitle><text>Multi Chapter</text></docTitle><navMap><navPoint id="c1" playOrder="1"><navLabel><text>一</text></navLabel><content src="c1.xhtml"/></navPoint><navPoint id="c2" playOrder="2"><navLabel><text>二</text></navLabel><content src="c2.xhtml"/></navPoint></navMap></ncx>')
+  const blob = new Blob([await zip.generateAsync({ type: 'arraybuffer' })], { type: 'application/epub+zip' })
+
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  stubGlobal(t, 'window', { URL, decodeURIComponent })
+  stubGlobal(t, 'requestAnimationFrame', setImmediate)
+  stubGlobal(t, 'cancelAnimationFrame', clearImmediate)
+  stubGlobal(t, 'matchMedia', () => ({ matches: true }))
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: () => {} })
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  const noop = () => {}
+  const listeners = new Map<string, () => void>()
+  const container = {
+    scrollTop: 0,
+    scrollHeight: 1600,
+    clientHeight: 600,
+    addEventListener: (name: string, fn: () => void) => { listeners.set(name, fn) },
+    removeEventListener: (name: string) => { listeners.delete(name) },
+  }
+  let chapterIdx = 0
+  const location = () => {
+    const point = { cfi: `epubcfi(/6/${(chapterIdx + 1) * 2}!/4/2:0)`, index: chapterIdx, displayed: { page: 1, total: 1 } }
+    // Simulate epub.js scrolled-doc falsely reporting atEnd=true on chapter 0
+    return { start: point, end: point, atStart: true, atEnd: true }
+  }
+  let relocate = (_loc: ReturnType<typeof location>) => {}
+  const displays: string[] = []
+  const rendition = {
+    settings: { flow: 'scrolled-doc', spread: 'none' },
+    manager: { container, settings: { direction: 'ltr', axis: 'vertical', gap: 0 }, views: [] },
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: noop },
+    on: (_event: string, listener: typeof relocate) => { relocate = listener },
+    q: { enqueue: async (action: () => void) => action() },
+    getContents: () => [],
+    currentLocation: location,
+    display: async (target = '') => {
+      displays.push(target)
+      if (target.includes('c2.xhtml')) chapterIdx = 1
+      else if (target.includes('c1.xhtml')) chapterIdx = 0
+      relocate(location())
+    },
+    next: async () => {},
+    prev: async () => {},
+    flow(value: string) { this.settings.flow = value },
+    reportLocation: async () => { relocate(location()) },
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', () => rendition)
+  const file = shallowRef<PrivateBook | null>({ id: 'multi', filename: 'multi.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
+  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as const })
+  let reader!: ReturnType<typeof useEpubReader>
+  const node = () => ({})
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({ file, preferences, host: shallowRef({ clientWidth: 390, clientHeight: 700, getBoundingClientRect: node } as HTMLElement),
+      readerTheme: ref('paper'), doublePage: ref(false),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>((resolve, reject) => watch(reader.loading, loading => {
+    if (!loading) reader.error.value ? reject(Error(reader.error.value)) : resolve()
+  }))
+
+  // Chapter 0: real scroll progress starts at 0%, NOT stuck at 100%, and atEnd is false despite epub.js bug!
+  assert.equal(reader.atStart.value, true)
+  assert.equal(reader.atEnd.value, false)
+  assert.equal(reader.chapterProgress.value, 0)
+  assert.equal(reader.position.value, '1 / 2')
+
+  container.scrollTop = 500
+  listeners.get('scroll')?.()
+  assert.equal(reader.chapterProgress.value, 0.5)
+
+  // Clicking next arrow in scrolled-doc switches cleanly to c2.xhtml and resets scrollTop to 0
+  await reader.turn('next')
+  assert.equal(displays.at(-1), 'c2.xhtml')
+  assert.equal(container.scrollTop, 0)
+  assert.equal(reader.atStart.value, false)
+  assert.equal(reader.atEnd.value, true)
+  assert.equal(reader.position.value, '2 / 2')
+
+  // Clicking prev arrow switches back to c1.xhtml
+  await reader.turn('prev')
+  assert.equal(displays.at(-1), 'c1.xhtml')
+  assert.equal(reader.atStart.value, true)
+  assert.equal(reader.atEnd.value, false)
+})

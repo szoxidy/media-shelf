@@ -192,8 +192,8 @@ async function imageDataUrl(blob: Blob) {
       if (!context) return undefined
       context.drawImage(bitmap, 0, 0)
       const compressed = 'convertToBlob' in canvas
-        ? await canvas.convertToBlob({ type: 'image/webp', quality: .82 })
-        : await canvasBlob(canvas, 'image/webp', .82)
+        ? await canvas.convertToBlob({ type: 'image/jpeg', quality: .82 })
+        : await canvasBlob(canvas, 'image/jpeg', .82)
       return compressed ? dataUrl(compressed) : undefined
     } catch {
       return undefined
@@ -214,8 +214,8 @@ async function imageDataUrl(blob: Blob) {
         const context = canvas.getContext('2d')
         if (!context) { resolve(undefined); return }
         context.drawImage(image, 0, 0, canvas.width, canvas.height)
-        const compressed = await canvasBlob(canvas, 'image/webp', .82)
-        resolve(compressed ? await dataUrl(compressed) : canvas.toDataURL('image/webp', .82))
+        const compressed = await canvasBlob(canvas, 'image/jpeg', .82)
+        resolve(compressed ? await dataUrl(compressed) : canvas.toDataURL('image/jpeg', .82))
       } catch {
         resolve(undefined)
       } finally {
@@ -296,8 +296,8 @@ async function extractPdf(blob: Blob, filename: string): Promise<PrivateBookMeta
         const context = canvas.getContext('2d')
         if (context) {
           await page.render({ canvas, viewport }).promise
-          const compressed = await canvasBlob(canvas, 'image/webp', .82)
-          cover = compressed ? await dataUrl(compressed) : canvas.toDataURL('image/webp', .82)
+          const compressed = await canvasBlob(canvas, 'image/jpeg', .82)
+          cover = compressed ? await dataUrl(compressed) : canvas.toDataURL('image/jpeg', .82)
         }
       }
       return mergeEbookMetadata(filename, {

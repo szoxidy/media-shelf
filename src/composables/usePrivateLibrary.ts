@@ -10,6 +10,19 @@ export function usePrivateLibrary() {
   const error = ref(false)
   const message = ref('')
   let active = true
+  let messageTimer: ReturnType<typeof setTimeout> | undefined
+
+  function setStatus(text: string, isError = false, autoClear = !isError) {
+    clearTimeout(messageTimer)
+    messageTimer = undefined
+    error.value = isError
+    message.value = text
+    if (autoClear && text) {
+      messageTimer = setTimeout(() => {
+        if (active && message.value === text) message.value = ''
+      }, 3200)
+    }
+  }
 
   async function refresh() {
     const list = await listPrivateBookMetadata()
@@ -21,15 +34,13 @@ export function usePrivateLibrary() {
   async function updateMetadata(book: PrivateBook, patch: Partial<PrivateBookMetadata>) {
     await updatePrivateBookMetadata(book.id, patch)
     await refresh()
-    message.value = '已更新作品信息'
-    error.value = false
+    setStatus('已更新作品信息')
   }
 
   async function reextract(book: PrivateBook) {
     await reextractPrivateBookMetadata(book.id)
     await refresh()
-    message.value = '已重新识别电子书信息'
-    error.value = false
+    setStatus('已重新识别电子书信息')
   }
 
   async function importFiles(files: File[], associatedEntryId?: string) {
@@ -63,8 +74,10 @@ export function usePrivateLibrary() {
       try { await refresh() }
       catch (cause) { errors.push(cause instanceof Error ? cause.message : '无法刷新本机书架') }
     }
-    error.value = errors.length > 0
-    message.value = `已导入 ${saved} 本${duplicates ? `，${duplicates} 本已在书架` : ''}${errors.length ? `。${errors.join('；')}` : ''}`
+    setStatus(
+      `已导入 ${saved} 本${duplicates ? `，${duplicates} 本已在书架` : ''}${errors.length ? `。${errors.join('；')}` : ''}`,
+      errors.length > 0,
+    )
     busy.value = false
   }
 
@@ -84,11 +97,9 @@ export function usePrivateLibrary() {
     try {
       await setTrashed(book.id, !book.trashed)
       await refresh()
-      error.value = false
-      message.value = book.trashed ? '已恢复' : '已移出，可在“已移出”中恢复'
+      setStatus(book.trashed ? '已恢复' : '已移出，可在“已移出”中恢复')
     } catch (cause) {
-      error.value = true
-      message.value = cause instanceof Error ? cause.message : '操作失败'
+      setStatus(cause instanceof Error ? cause.message : '操作失败', true)
     }
   }
 
@@ -108,7 +119,10 @@ export function usePrivateLibrary() {
     }
   })
 
-  onBeforeUnmount(() => { active = false })
+  onBeforeUnmount(() => {
+    active = false
+    clearTimeout(messageTimer)
+  })
 
   return { books, loaded, busy, error, message, importFiles, downloadBook, toggleTrashed, updateMetadata, reextract }
 }

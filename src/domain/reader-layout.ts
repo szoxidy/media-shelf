@@ -21,7 +21,7 @@ export function epubColumnGap(margin: number, viewportWidth: number, doublePage:
 }
 
 export function usesDoublePage(layout: PageLayout, width: number, flow: string) {
-  return flow === 'paginated' && layout !== 'single' && width >= (layout === 'double' ? 760 : 1080)
+  return flow === 'paginated' && layout !== 'single' && width >= 760
 }
 
 export function adjacentPdfPage(page: number, total: number, spread: boolean, direction: 'next' | 'prev') {

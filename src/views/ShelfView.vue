@@ -7,10 +7,10 @@ import { useDailySpotlight } from '../composables/useDailySpotlight.ts'
 import { useShelfLibrary } from '../composables/useShelfLibrary.ts'
 import { useToast } from '../composables/useToast.ts'
 import {
-  Library, BookOpen, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
-  Search, LayoutGrid, List, Sun, Moon, Download, Upload, Ellipsis, Check,
-  Brain, Users, Orbit, Info, Plus, FileUp,
-  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, UserRound, LoaderCircle,
+  Compass, BookMarked, BookText, ChartNoAxesColumn, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
+  Search, LayoutGrid, List, Sun, Moon, Upload, Ellipsis, Check, LibraryBig,
+  Brain, Users, Orbit, Info, Plus,
+  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, LoaderCircle,
 } from '@lucide/vue'
 import MediaCard from '../components/MediaCard.vue'
 import ShelfSpotlight from '../components/ShelfSpotlight.vue'
@@ -42,14 +42,13 @@ const libraryTitle = ref<HTMLHeadingElement>()
 const archiveOpen = ref(false)
 const {
   items, records, archivedRecords, userEntryIds, privateBookIdFor, privateBookFor,
-  saveError, saveRecord, removeRecord, addEntry, importEntries, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook, exportCollection,
+  saveError, saveRecord, removeRecord, addEntry, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook,
 } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
 const addOpen = ref(false)
 const addError = ref('')
-const importInput = ref<HTMLInputElement>()
 const entryDraft = ref({
   kind: 'book' as MediaKind,
   title: '',
@@ -89,14 +88,14 @@ const topics = computed(() => featuredTopics.map(collection => ({
 })).filter(collection => collection.count > 0))
 const hasFilters = computed(() => hasShelfFilters(filters.value))
 const headline = computed(() => filters.value.kind === 'all' ? '全部收藏' : sectionLabels[filters.value.kind])
-const sectionIcons = { all: Library, book: BookOpen, movie: Clapperboard, tv: Tv, notes: NotebookPen }
+const sectionIcons = { all: Compass, book: BookText, movie: Clapperboard, tv: Tv, notes: NotebookPen }
 const nav = (Object.keys(sectionLabels) as ShelfSection[]).map(value => ({ value, title: sectionLabels[value], icon: sectionIcons[value] }))
 const activeNav = computed(() => nav.findIndex(entry => entry.value === filters.value.kind))
 const filterStatuses: ShelfStatus[] = [...shelfStatuses.filter(status => status !== 'unmarked'), 'unmarked']
 const states = computed(() => {
   const kind = isMediaKind(filters.value.kind) ? filters.value.kind : 'book'
   return [
-    { value: 'all' as const, title: '全部', icon: Library },
+    { value: 'all' as const, title: '全部', icon: Compass },
     ...filterStatuses.map(value => ({ value, title: statusLabel({ kind, status: value }), icon: statusIcons[value] })),
   ]
 })
@@ -191,22 +190,6 @@ async function submitEntry() {
     addError.value = cause instanceof Error ? cause.message : '添加失败，请重试。'
   }
 }
-function triggerImportCollection() {
-  toolsPanel.value?.hidePopover()
-  importInput.value?.click()
-}
-async function handleImportCollection(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  try {
-    const raw = JSON.parse(await file.text())
-    await importEntries(raw)
-  } catch (cause) {
-    notify(cause instanceof Error ? cause.message : '导入清单失败，请检查 JSON 格式')
-  }
-}
 async function handleEbookDrop(files: File[]) {
   if (demoMode.value || ebookImportBusy.value) return
   const result = filterEbookFiles(files)
@@ -248,6 +231,32 @@ function escapeSidebar(event: KeyboardEvent) {
   if (event.key === 'Escape') sidebarOpen.value = false
 }
 
+let drawerSwipe: { x: number; y: number; mode: 'open' | 'close' } | null = null
+function onShellTouchStart(event: TouchEvent) {
+  if (!drawerViewport?.matches || event.touches.length !== 1) { drawerSwipe = null; return }
+  const target = event.target as Element | null
+  if (target?.closest('dialog, input, textarea, select, .spotlight-stage')) { drawerSwipe = null; return }
+  const touch = event.touches[0]
+  if (sidebarOpen.value) {
+    drawerSwipe = { x: touch.clientX, y: touch.clientY, mode: 'close' }
+  } else if (touch.clientX >= 24 && touch.clientX <= 120) {
+    drawerSwipe = { x: touch.clientX, y: touch.clientY, mode: 'open' }
+  } else {
+    drawerSwipe = null
+  }
+}
+function onShellTouchEnd(event: TouchEvent) {
+  const swipe = drawerSwipe
+  drawerSwipe = null
+  if (!swipe || event.touches.length > 0) return
+  const touch = event.changedTouches[0]
+  if (!touch) return
+  const dx = touch.clientX - swipe.x
+  const dy = Math.abs(touch.clientY - swipe.y)
+  if (swipe.mode === 'open' && dx >= 52 && dx > dy * 1.6) sidebarOpen.value = true
+  else if (swipe.mode === 'close' && dx <= -48 && Math.abs(dx) > dy * 1.4) sidebarOpen.value = false
+}
+
 watch(sidebarOpen, async open => {
   await nextTick()
   if (open) {
@@ -273,13 +282,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }" @dragenter="!demoMode && dragEnter($event)" @dragover="!demoMode && dragOver($event)" @dragleave="!demoMode && dragLeave($event)" @drop="!demoMode && drop($event)">
+  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }" @dragenter="!demoMode && dragEnter($event)" @dragover="!demoMode && dragOver($event)" @dragleave="!demoMode && dragLeave($event)" @drop="!demoMode && drop($event)" @touchstart.passive="onShellTouchStart" @touchend.passive="onShellTouchEnd">
     <Transition name="scrim">
       <button v-if="sidebarOpen" class="sidebar-scrim" aria-label="关闭导航" @click="sidebarOpen = false"></button>
     </Transition>
     <aside id="shelf-sidebar" class="sidebar" :inert="!sidebarOpen" :aria-hidden="!sidebarOpen" aria-label="书架导航">
       <div class="sidebar-heading">
-        <RouterLink class="brand" to="/" aria-label="书页与光影首页"><BookOpen :size="23" /><span>{{ siteConfig.name }}</span></RouterLink>
+        <RouterLink class="brand" to="/" aria-label="书页与光影首页"><BookMarked :size="22" /><span>{{ siteConfig.name }}</span></RouterLink>
         <button ref="sidebarClose" class="icon-button" aria-label="收起导航" @click="sidebarOpen = false"><PanelLeftClose :size="19" /></button>
       </div>
       <nav class="side-navigation" aria-label="书影音分类">
@@ -292,7 +301,7 @@ onBeforeUnmount(() => {
           <component :is="collection.icon" :size="18" /><span>{{ collection.name }}</span><small>{{ collection.count }}</small>
         </button>
       </div>
-      <RouterLink class="private-nav" to="/library"><BookOpen :size="19" />我的电子书<ChevronRight :size="15" /></RouterLink>
+      <RouterLink class="private-nav" to="/library"><LibraryBig :size="19" />我的电子书<ChevronRight :size="15" /></RouterLink>
       <div class="sidebar-bottom">
         <a :href="siteConfig.blogUrl" target="_blank" rel="noopener noreferrer">博客<ArrowUpRight :size="15" /></a>
         <span>{{ siteConfig.owner }}</span>
@@ -305,24 +314,21 @@ onBeforeUnmount(() => {
           <button ref="sidebarToggle" class="icon-button sidebar-toggle" :aria-label="sidebarOpen ? '收起导航' : '展开导航'" :aria-expanded="sidebarOpen" aria-controls="shelf-sidebar" @click="sidebarOpen = !sidebarOpen">
             <PanelLeftClose v-if="sidebarOpen" :size="21" /><PanelLeft v-else :size="21" />
           </button>
-          <RouterLink to="/" class="wordmark">{{ siteConfig.name }}<span class="wordmark-dot"></span></RouterLink>
+          <RouterLink to="/" class="wordmark">{{ siteConfig.name }}</RouterLink>
         </div>
         <div class="topbar-actions">
-          <RouterLink class="icon-button" to="/reading" aria-label="我的阅读" title="我的阅读"><UserRound :size="20" /></RouterLink>
-          <RouterLink class="icon-button" aria-label="我的电子书" title="我的电子书" to="/library"><BookOpen :size="20" /></RouterLink>
+          <RouterLink class="icon-button" to="/reading" aria-label="我的阅读" title="我的阅读"><ChartNoAxesColumn :size="20" /></RouterLink>
+          <RouterLink class="icon-button" aria-label="我的电子书" title="我的电子书" to="/library"><LibraryBig :size="20" /></RouterLink>
           <button class="icon-button theme-toggle" :aria-label="dark ? '切换到浅色模式' : '切换到深色模式'" :title="dark ? '浅色模式' : '深色模式'" @click="toggleTheme">
-            <Transition name="theme-icon" mode="out-in"><Sun v-if="dark" :size="19" /><Moon v-else :size="19" /></Transition>
+            <Sun v-if="dark" :size="19" /><Moon v-else :size="19" />
           </button>
           <button class="icon-button" popovertarget="shelf-tools" aria-label="书架工具" title="书架工具"><Ellipsis :size="22" /></button>
           <div id="shelf-tools" ref="toolsPanel" popover class="tools-menu">
             <button v-if="!demoMode" @click="openAddDialog"><Plus :size="18" /><span>添加书影音</span></button>
-            <button v-if="!demoMode" @click="triggerImportCollection"><FileUp :size="18" /><span>导入清单</span></button>
             <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
-            <button @click="exportCollection(); toolsPanel?.hidePopover()"><Download :size="18" /><span>导出清单</span></button>
             <button v-if="archivedRecords.length" @click="archiveOpen = true; toolsPanel?.hidePopover()"><NotebookPen :size="18" /><span>旧版收藏记录</span></button>
             <button @click="aboutOpen = true; toolsPanel?.hidePopover()"><Info :size="18" /><span>关于</span></button>
           </div>
-          <input ref="importInput" type="file" accept="application/json,.json" class="sr-only" aria-label="导入书影音清单" @change="handleImportCollection">
         </div>
       </header>
 
@@ -439,7 +445,7 @@ onBeforeUnmount(() => {
     </BaseDialog>
     <BaseDialog :open="aboutOpen" title="关于书架" compact @close="aboutOpen = false">
       <div class="about-copy">
-        <BookOpen :size="30" />
+        <BookMarked :size="30" />
         <h2>{{ siteConfig.name }}</h2>
         <p>{{ siteConfig.owner }} 的个人书影音收藏与本地阅读站。项目代码采用 MIT 协议，全部源码可在 GitHub 查阅。</p>
         <p>网站以纯静态方式运行。导入的电子书、阅读记录和你写下的感想仅保存在当前浏览器，不会上传到服务器。</p>

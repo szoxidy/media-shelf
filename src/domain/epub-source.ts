@@ -184,7 +184,7 @@ export function buildEpubTypographyStyles({
     '::-webkit-scrollbar-thumb': { background: '#858b9466', 'border-radius': '8px' },
     '::-webkit-scrollbar-track': { background: 'transparent' },
     body: bodyRules,
-    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '88px !important' } } : {}),
+    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '124px !important' } } : {}),
     [`:root body :where(p, li, dd, dt, blockquote, td, th, div, span, font, section, article, b, strong, em, i)${prose}`]: {
       'line-height': `${lineHeight} !important`,
       'font-family': `${family} !important`,
@@ -227,12 +227,18 @@ export function buildEpubTypographyStyles({
     '.reader-flow-heading': { position: 'static !important', inset: 'auto !important', width: 'auto !important', 'margin-top': '2em !important' },
     ':root body img': {
       'max-width': '100% !important',
-      ...(scrolled ? { 'max-height': 'none !important', height: 'auto !important' } : {}),
+      ...(scrolled
+        ? { 'max-height': 'none !important', height: 'auto !important' }
+        : { width: 'auto !important', 'max-height': 'calc(100vh - 20px) !important', height: 'auto !important', 'margin-inline': 'auto' }),
       'object-fit': 'contain',
       '-webkit-user-drag': 'none',
       'user-select': 'none',
     },
-    ':root body svg': { 'max-width': '100% !important', '-webkit-user-drag': 'none' },
+    ':root body svg': {
+      'max-width': '100% !important',
+      ...(!scrolled ? { 'max-height': 'calc(100vh - 20px) !important', 'margin-inline': 'auto' } : {}),
+      '-webkit-user-drag': 'none',
+    },
     table: { 'max-width': '100% !important' },
     pre: { 'white-space': 'pre-wrap !important', 'overflow-wrap': 'anywhere' },
     ':root body a.reader-dead-link, :root body a.reader-dead-link *': { color: 'inherit !important', 'text-decoration': 'none !important', cursor: 'default !important' },

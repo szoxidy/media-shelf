@@ -5,6 +5,16 @@ import { safeCoverUrl } from '../domain/library.ts'
 import { runDatabaseTransaction, runStoreRequest } from './database.ts'
 
 type StoredPrivateBook = Omit<PrivateBook, 'blob'>
+interface StoredBookFile {
+  id: string
+  data?: ArrayBuffer
+  type?: string
+  blob?: Blob
+}
+
+function bookMimeType(format: PrivateBook['format']) {
+  return format === 'pdf' ? 'application/pdf' : 'application/epub+zip'
+}
 
 let hashQueue = Promise.resolve()
 
@@ -35,12 +45,12 @@ async function updateBook(id: string, change: (current: StoredPrivateBook | unde
   return { item, duplicate: Boolean(previous) }
 }
 
-async function digestFile(file: File) {
+async function readAndDigestFile(file: File) {
   const queued = hashQueue.then(async () => {
-    let bytes: ArrayBuffer | undefined = await file.arrayBuffer()
+    const bytes = await file.arrayBuffer()
     const digest = await crypto.subtle.digest('SHA-256', bytes)
-    bytes = undefined
-    return [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('')
+    const id = [...new Uint8Array(digest)].map(value => value.toString(16).padStart(2, '0')).join('')
+    return { id, bytes }
   })
   hashQueue = queued.then(() => undefined, () => undefined)
   return queued
@@ -51,7 +61,7 @@ export async function importPrivateBook(file: File, entryId?: string) {
   const header = await file.slice(0, 1024).arrayBuffer()
   const format = validateFileHeader(file.name, header)
   if (!globalThis.crypto?.subtle) throw Error('请在安全连接（HTTPS）下打开后再导入。')
-  const id = await digestFile(file)
+  const { id, bytes } = await readAndDigestFile(file)
   const existing = await readStoredBook(id)
   if (existing) {
     const result = await updateBook(id, current => current && ({
@@ -65,7 +75,8 @@ export async function importPrivateBook(file: File, entryId?: string) {
     return { item: withEmptyBlob(result.item), duplicate: true }
   }
 
-  const blob = file.slice(0, file.size, format === 'pdf' ? 'application/pdf' : 'application/epub+zip')
+  const mimeType = bookMimeType(format)
+  const blob = new Blob([bytes], { type: mimeType })
   const metadata = await extractPrivateBookMetadata(blob, file.name, format)
   const candidate: PrivateBook = {
     id,
@@ -100,7 +111,8 @@ export async function importPrivateBook(file: File, entryId?: string) {
         return
       }
       books.put(stored)
-      bookFiles.put({ id, blob })
+      // 存 ArrayBuffer 而非 Blob/File，避免 Safari / iOS WKWebView IndexedDB 序列化 Blob 抛 UnknownError。
+      bookFiles.put({ id, data: bytes, type: mimeType } satisfies StoredBookFile)
     }
   })
   return { item: duplicate ? withEmptyBlob(stored) : candidate, duplicate }
@@ -155,8 +167,13 @@ export async function listPrivateBooks() {
 export async function getPrivateBook(id: string) {
   const book = await readStoredBook(id)
   if (!book) return undefined
-  const file = await runStoreRequest<{ id: string; blob: Blob } | undefined>('bookFiles', 'readonly', store => store.get(id))
-  return { ...book, blob: file?.blob || new Blob() }
+  const file = await runStoreRequest<StoredBookFile | undefined>('bookFiles', 'readonly', store => store.get(id))
+  const blob = file?.data instanceof ArrayBuffer
+    ? new Blob([file.data], { type: file.type || bookMimeType(book.format) })
+    : file?.blob instanceof Blob
+      ? file.blob
+      : new Blob()
+  return { ...book, blob }
 }
 
 export async function updatePrivateBookMetadata(id: string, patch: Partial<PrivateBookMetadata>) {

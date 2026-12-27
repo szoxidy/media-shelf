@@ -15,7 +15,7 @@
 .library-title-row h1 { font-size: 19px; font-weight: 600; letter-spacing: .02em; }
 .shelf-group h2 { font-size: 15px; font-weight: 500; }
 .shelf-group .text-button { font-size: 12px; }
-.library-title-row > span { font-size: 12px; }
+.library-title-row > span { font-size: 13px; }
 .state-tabs, .topic-chips, .select-menu--compact, .search-field { font-size: 12px; }
 .topic-chips small, .page-footer, .card-score, .micro-copy { font-size: 11px; }
 .card-title { font-size: 13px; font-weight: 500; }
@@ -30,7 +30,7 @@
 .detail-rating { font-size: 17px; }
 .detail-rating small { font-size: 11px; }
 .private-header h1 { font-size: 23px; font-weight: 500; }
-.private-header > span { font-size: 12px; }
+.private-title-row > span { font-size: 13px; }
 .private-title { font-size: 13px; }
 .private-book-meta, .private-footnote, .private-file-cover small { font-size: 11px; }
 .private-message, .private-empty, .reader-message { font-size: 13px; }

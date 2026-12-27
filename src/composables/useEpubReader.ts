@@ -22,6 +22,7 @@ import type { ReaderTheme } from '../domain/reader-appearance.ts'
 import { isSystemReaderFont, readerFontFamily, readerTypographyWeight } from '../domain/reader-fonts.ts'
 import type { ReaderFontKey } from '../domain/reader-fonts.ts'
 import { effectiveReaderMargin, epubColumnGap, formatEpubPageRange, safeChapterProgress } from '../domain/reader-layout.ts'
+import { countReadableChars } from '../domain/reading.ts'
 import { prepareNoteReferences } from '../domain/reader-notes.ts'
 import type { ReaderPreferences } from '../domain/reader-preferences.ts'
 import { useEpubAnnotations } from './useEpubAnnotations.ts'
@@ -92,6 +93,7 @@ interface UseEpubReaderOptions {
   onLayoutSettled: () => void
   onToggleChrome?: () => void
   onScrollDirection?: (direction: 'down' | 'up') => void
+  onReadChars?: (chars: number) => void
   hasOpenPanel?: () => boolean
 }
 
@@ -109,6 +111,7 @@ export function useEpubReader({
   onLayoutSettled,
   onToggleChrome,
   onScrollDirection,
+  onReadChars,
   hasOpenPanel,
 }: UseEpubReaderOptions) {
   const loading = ref(false)
@@ -142,6 +145,25 @@ export function useEpubReader({
   let lastRenderedWidth = 0
   let lastRenderedHeight = 0
   let lastLocation: ReaderLocation | undefined
+  const sectionCharCounts = new Map<string, number>()
+  const sectionHighWater = new Map<string, number>()
+
+  function trackSectionChars(href: string, progress: number) {
+    if (!href || !ready.value || reflowing.value) return
+    const totalChars = sectionCharCounts.get(href)
+    if (!totalChars) return
+    const clamped = Math.min(1, Math.max(0, progress))
+    const previous = sectionHighWater.get(href)
+    if (previous === undefined) {
+      sectionHighWater.set(href, clamped)
+      return
+    }
+    if (clamped > previous + 0.005) {
+      const delta = Math.round((clamped - previous) * totalChars)
+      sectionHighWater.set(href, clamped)
+      if (delta > 0) onReadChars?.(delta)
+    }
+  }
 
   function beginPositionOperation() {
     const version = ++positionVersion
@@ -328,6 +350,23 @@ export function useEpubReader({
     syncVisibleFocusables()
   }
 
+  function linearSpineIndices() {
+    const spineItems = (book?.spine as unknown as { spineItems?: Array<{ href?: string; linear?: string }> } | undefined)?.spineItems ?? []
+    const linear: number[] = []
+    spineItems.forEach((item, index) => {
+      if (item.linear !== 'no') linear.push(index)
+    })
+    return {
+      spineItems,
+      indices: linear.length ? linear : spineItems.map((_, index) => index),
+    }
+  }
+
+  function currentSpineIndex() {
+    if (typeof lastLocation?.start.index === 'number') return lastLocation.start.index
+    return currentSection.value ? book?.spine.get(currentSection.value)?.index : undefined
+  }
+
   function updateScrollState(detectDirection = false) {
     if (!isScrolledFlow()) {
       atSectionEnd.value = false
@@ -339,7 +378,10 @@ export function useEpubReader({
       return
     }
     const top = Math.max(0, container.scrollTop)
-    const remaining = container.scrollHeight - container.clientHeight - top
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
+    chapterProgress.value = maxScroll <= 0 ? 1 : Math.min(1, Math.max(0, top / maxScroll))
+    trackSectionChars(currentSection.value, chapterProgress.value)
+    const remaining = maxScroll - top
     atSectionEnd.value = ready.value && !turning.value && remaining <= 48
     if (detectDirection && ready.value && !reflowing.value && !turning.value) {
       const delta = top - lastScrollTop
@@ -368,10 +410,22 @@ export function useEpubReader({
     const { start, end } = location
     visibleCfi.value = start.cfi
     currentSection.value = book?.spine.get(start.index)?.href || ''
-    chapterProgress.value = safeChapterProgress(end.displayed.page, start.displayed.total)
-    position.value = formatEpubPageRange(start.displayed.page, end.displayed.page, end.index === start.index, doublePage.value)
-    atStart.value = location.atStart
-    atEnd.value = location.atEnd
+    if (isScrolledFlow() && book) {
+      const { spineItems, indices } = linearSpineIndices()
+      const idx = start.index
+      const pos = indices.indexOf(idx)
+      const firstIndex = indices[0] ?? 0
+      const lastIndex = indices[indices.length - 1] ?? Math.max(0, spineItems.length - 1)
+      atStart.value = idx <= firstIndex
+      atEnd.value = idx >= lastIndex
+      position.value = pos >= 0 && indices.length > 0 ? `${pos + 1} / ${indices.length}` : `${idx + 1} / ${Math.max(1, spineItems.length)}`
+    } else {
+      chapterProgress.value = safeChapterProgress(end.displayed.page, start.displayed.total)
+      trackSectionChars(currentSection.value, chapterProgress.value)
+      position.value = formatEpubPageRange(start.displayed.page, end.displayed.page, end.index === start.index, doublePage.value)
+      atStart.value = location.atStart
+      atEnd.value = location.atEnd
+    }
     syncVisibleFocusables()
     updateScrollState(false)
   }
@@ -511,7 +565,7 @@ export function useEpubReader({
 
   function bindTouchSurface(
     target: Document | HTMLElement,
-    resolveTapX: (touch: Touch) => number,
+    resolvePoint: (touch: Touch) => { x: number; y: number },
     hasSelection: () => boolean,
   ) {
     let gesture: { startX: number; startY: number; startedAt: number; blocked: boolean } | null = null
@@ -523,11 +577,12 @@ export function useEpubReader({
         return
       }
       const touch = touchEvent.touches[0]
+      const point = resolvePoint(touch)
       const blocked = Boolean(hasOpenPanel?.())
         || Boolean((touchEvent.target as Element | null)?.closest?.(INTERACTIVE_TOUCH_TARGET))
       gesture = {
-        startX: touch.screenX,
-        startY: touch.screenY,
+        startX: point.x,
+        startY: point.y,
         startedAt: performance.now(),
         blocked,
       }
@@ -540,10 +595,10 @@ export function useEpubReader({
         return
       }
       if (preferences.value.flow !== 'paginated' || hasSelection()) return
-      const touch = touchEvent.touches[0]
-      const dx = Math.abs(touch.screenX - gesture.startX)
-      const dy = Math.abs(touch.screenY - gesture.startY)
-      if (dx > 12 && dx > dy * 1.1) {
+      const point = resolvePoint(touchEvent.touches[0])
+      const dx = Math.abs(point.x - gesture.startX)
+      const dy = Math.abs(point.y - gesture.startY)
+      if (dx > 8 && dx > dy * 1.15) {
         touchEvent.preventDefault()
       }
     }
@@ -557,14 +612,15 @@ export function useEpubReader({
       if (!current || current.blocked || touchEvent.touches.length > 0 || hasSelection()) return
       const touch = touchEvent.changedTouches[0]
       if (!touch) return
+      const point = resolvePoint(touch)
       const action = classifyReaderTouch({
         startX: current.startX,
         startY: current.startY,
-        endX: touch.screenX,
-        endY: touch.screenY,
+        endX: point.x,
+        endY: point.y,
         durationMs: performance.now() - current.startedAt,
         viewportWidth: host.value?.clientWidth || window.innerWidth,
-        tapX: resolveTapX(touch),
+        tapX: point.x,
         flow: preferences.value.flow,
       })
       if (action === 'next' || action === 'prev') {
@@ -601,6 +657,10 @@ export function useEpubReader({
       }
     })
     const sectionHref = book?.spine.get(contents.sectionIndex)?.href || ''
+    if (sectionHref && !sectionCharCounts.has(sectionHref)) {
+      const chars = countReadableChars(contents.document.body?.innerText || contents.document.body?.textContent || '')
+      if (chars > 0) sectionCharCounts.set(sectionHref, chars)
+    }
     const packageDir = book?.path.resolve('.') || ''
     const hasSection = (href: string) => Boolean(book?.spine.get(href))
     if (book && sectionHref) prepareNoteReferences(contents.document, sectionHref)
@@ -643,7 +703,9 @@ export function useEpubReader({
       touch => {
         const frameRect = contents.window.frameElement?.getBoundingClientRect()
         const hostRect = host.value?.getBoundingClientRect()
-        return frameRect && hostRect ? (frameRect.left + touch.clientX) - hostRect.left : touch.clientX
+        return frameRect && hostRect
+          ? { x: (frameRect.left + touch.clientX) - hostRect.left, y: (frameRect.top + touch.clientY) - hostRect.top }
+          : { x: touch.clientX, y: touch.clientY }
       },
       () => Boolean(contents.window.getSelection()?.toString()),
     )
@@ -674,6 +736,8 @@ export function useEpubReader({
     lastRenderedWidth = 0
     lastRenderedHeight = 0
     lastLocation = undefined
+    sectionCharCounts.clear()
+    sectionHighWater.clear()
     reflowing.value = false
     turning.value = false
     ready.value = false
@@ -775,7 +839,9 @@ export function useEpubReader({
           host.value,
           touch => {
             const hostRect = host.value?.getBoundingClientRect()
-            return hostRect ? touch.clientX - hostRect.left : touch.clientX
+            return hostRect
+              ? { x: touch.clientX - hostRect.left, y: touch.clientY - hostRect.top }
+              : { x: touch.clientX, y: touch.clientY }
           },
           () => Boolean(globalThis.getSelection?.()?.toString()),
         )
@@ -879,19 +945,22 @@ export function useEpubReader({
     annotations.clear()
     if (turning.value || reflowing.value || (direction === 'next' ? atEnd.value : atStart.value)) return
     if (isScrolledFlow() && book) {
-      const currentIndex = currentSection.value
-        ? book.spine.get(currentSection.value)?.index
-        : lastLocation?.start.index
-      const spineItems = (book.spine as unknown as { spineItems?: Array<{ href?: string }> }).spineItems ?? []
-      if (currentIndex !== undefined) {
-        const targetIndex = currentIndex + (direction === 'next' ? 1 : -1)
-        const targetHref = spineItems[targetIndex]?.href
+      const { spineItems, indices } = linearSpineIndices()
+      const currentIndex = currentSpineIndex()
+      if (currentIndex !== undefined && spineItems.length > 0) {
+        const step = direction === 'next' ? 1 : -1
+        const pos = indices.indexOf(currentIndex)
+        const targetIndex = pos >= 0
+          ? indices[pos + step]
+          : currentIndex + step
+        const targetHref = targetIndex !== undefined ? spineItems[targetIndex]?.href : undefined
         if (targetHref) {
           atSectionEnd.value = false
           await move({ href: targetHref })
           return
         }
       }
+      return
     }
     await move({ direction })
   }
