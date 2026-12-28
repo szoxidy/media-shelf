@@ -18,7 +18,7 @@ export const router = createRouter({
   ],
   scrollBehavior(to, from, saved) {
     if (to.path === from.path) return false
-    return saved || { top: 0 }
+    return to.name === 'reader' ? { top: 0 } : saved || { top: 0 }
   },
 })
 

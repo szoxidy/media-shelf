@@ -12,27 +12,45 @@ export interface ReadingDay {
 
 export type ReadingSummary = ReturnType<typeof summarizeReading>
 
-export function summarizeReading(records: ReadingDay[]) {
+export function summarizeReading(records: ReadingDay[], throughDay?: string) {
   const byDay = new Map<string, { milliseconds: number; chars: number; records: ReadingDay[] }>()
-  const byBook = new Map<string, { milliseconds: number; chars: number; lastRead: number }>()
+  const byBook = new Map<string, { milliseconds: number; chars: number; lastRead: number; lastReadDay: string }>()
+  const slotTotals: ReadingTimeSlots = [0, 0, 0, 0]
   let milliseconds = 0
   let chars = 0
+  let timedChars = 0
+  let timeWithChars = 0
   for (const record of records) {
+    if (throughDay && record.day > throughDay) continue
     const recordChars = record.chars || 0
-    milliseconds += record.milliseconds
     chars += recordChars
+    // 字数和计时独立落盘。只有计时记录才产生阅读日和最近翻阅日期。
+    if (record.milliseconds <= 0) continue
+    milliseconds += record.milliseconds
+    if (recordChars > 0) {
+      timedChars += recordChars
+      timeWithChars += record.milliseconds
+    }
+    if (record.slots) {
+      for (let i = 0; i < slotTotals.length; i++) slotTotals[i] += record.slots[i]
+    }
     const day = byDay.get(record.day) ?? { milliseconds: 0, chars: 0, records: [] }
     day.milliseconds += record.milliseconds
     day.chars += recordChars
     day.records.push(record)
     byDay.set(record.day, day)
-    const book = byBook.get(record.bookId) ?? { milliseconds: 0, chars: 0, lastRead: 0 }
+    const book = byBook.get(record.bookId) ?? { milliseconds: 0, chars: 0, lastRead: 0, lastReadDay: '' }
     book.milliseconds += record.milliseconds
     book.chars += recordChars
-    book.lastRead = Math.max(book.lastRead, record.updatedAt)
+    // 跨午夜拆分的两条记录共享 interval.end，以实际计时日期为准。
+    if (record.day > book.lastReadDay || (record.day === book.lastReadDay && record.updatedAt > book.lastRead)) {
+      book.lastReadDay = record.day
+      book.lastRead = record.updatedAt
+    }
     byBook.set(record.bookId, book)
   }
-  return { milliseconds, chars, byDay, byBook }
+  const charsPerMinute = timeWithChars >= 60_000 ? Math.round(timedChars * 60_000 / timeWithChars) : 0
+  return { milliseconds, chars, byDay, byBook, slotTotals, charsPerMinute }
 }
 
 export function localDay(time: number) {
@@ -169,69 +187,28 @@ export function formatChineseDate(day: string) {
 }
 
 export function computeReadingInsights(records: ReadingDay[], today: string) {
-  const activeDays = new Map<string, number>()
-  const slotTotals: ReadingTimeSlots = [0, 0, 0, 0]
-  const bookTotals = new Map<string, { milliseconds: number; chars: number }>()
-  let totalMilliseconds = 0
-  let totalChars = 0
+  const summary = summarizeReading(records, today)
+  const { byDay, byBook, slotTotals, milliseconds: totalMilliseconds } = summary
   let monthMilliseconds = 0
-  const monthDays = new Set<string>()
+  let monthActiveDays = 0
   const monthPrefix = today.slice(0, 7)
-
-  for (const record of records) {
-    const recordChars = record.chars || 0
-    totalChars += recordChars
-    if (record.milliseconds > 0) {
-      totalMilliseconds += record.milliseconds
-      if (record.day.startsWith(monthPrefix)) {
-        monthMilliseconds += record.milliseconds
-        monthDays.add(record.day)
-      }
-      activeDays.set(record.day, (activeDays.get(record.day) ?? 0) + record.milliseconds)
-      if (record.slots && record.slots.length === 4) {
-        for (let i = 0; i < 4; i++) slotTotals[i] += record.slots[i] || 0
-      } else if (record.updatedAt) {
-        slotTotals[timeSlotIndex(new Date(record.updatedAt).getHours())] += record.milliseconds
-      }
-    }
-    if (record.milliseconds > 0 || recordChars > 0) {
-      const book = bookTotals.get(record.bookId) ?? { milliseconds: 0, chars: 0 }
-      book.milliseconds += record.milliseconds
-      book.chars += recordChars
-      bookTotals.set(record.bookId, book)
-    }
-  }
-
-  const sortedDays = [...activeDays.keys()].sort()
   let longestStreak = 0
   let run = 0
   let previousNum = Number.NaN
-  for (const day of sortedDays) {
+  for (const day of [...byDay.keys()].sort()) {
+    if (day.startsWith(monthPrefix)) {
+      monthMilliseconds += byDay.get(day)!.milliseconds
+      monthActiveDays++
+    }
     const num = dayNumber(day)
     run = num === previousNum + 1 ? run + 1 : 1
     if (run > longestStreak) longestStreak = run
     previousNum = num
   }
 
-  let currentStreak = 0
   const todayNum = dayNumber(today)
-  if (sortedDays.length) {
-    const lastNum = dayNumber(sortedDays[sortedDays.length - 1])
-    if (lastNum === todayNum || lastNum === todayNum - 1) {
-      currentStreak = 1
-      for (let i = sortedDays.length - 2; i >= 0; i--) {
-        if (dayNumber(sortedDays[i]) === dayNumber(sortedDays[i + 1]) - 1) currentStreak++
-        else break
-      }
-    }
-  }
-
-  const averageDailyMilliseconds = activeDays.size > 0
-    ? Math.round(totalMilliseconds / activeDays.size)
-    : 0
-  const charsPerMinute = totalChars > 0 && totalMilliseconds >= 60_000
-    ? Math.round(totalChars / (totalMilliseconds / 60_000))
-    : 0
+  const currentStreak = previousNum >= todayNum - 1 ? run : 0
+  const averageDailyMilliseconds = byDay.size ? Math.round(totalMilliseconds / byDay.size) : 0
 
   const recent7Days = Array.from({ length: 7 }, (_, offset) => {
     const num = todayNum - (6 - offset)
@@ -240,7 +217,7 @@ export function computeReadingInsights(records: ReadingDay[], today: string) {
     return {
       day,
       weekday,
-      milliseconds: activeDays.get(day) ?? 0,
+      milliseconds: byDay.get(day)?.milliseconds ?? 0,
       isToday: day === today,
     }
   })
@@ -248,6 +225,7 @@ export function computeReadingInsights(records: ReadingDay[], today: string) {
   const weekMaxMilliseconds = recent7Days.reduce((max, item) => Math.max(max, item.milliseconds), 0)
 
   const slotSum = slotTotals.reduce((sum, value) => sum + value, 0)
+  const hasUntrackedSlots = slotSum > 0 && totalMilliseconds > slotSum
   const timeSlots = SLOT_META.map((meta, index) => ({
     ...meta,
     milliseconds: slotTotals[index],
@@ -257,8 +235,7 @@ export function computeReadingInsights(records: ReadingDay[], today: string) {
     ? timeSlots.reduce((best, item) => item.milliseconds > best.milliseconds ? item : best, timeSlots[0])
     : null
 
-  const bookShares = [...bookTotals.entries()]
-    .filter(([, entry]) => entry.milliseconds > 0)
+  const bookShares = [...byBook.entries()]
     .sort(([, a], [, b]) => b.milliseconds - a.milliseconds)
     .slice(0, 5)
     .map(([bookId, entry]) => ({
@@ -269,27 +246,29 @@ export function computeReadingInsights(records: ReadingDay[], today: string) {
     }))
 
   return {
+    summary,
     currentStreak,
     longestStreak,
     monthMilliseconds,
-    monthActiveDays: monthDays.size,
+    monthActiveDays,
     averageDailyMilliseconds,
-    totalChars,
-    charsPerMinute,
+    totalChars: summary.chars,
+    charsPerMinute: summary.charsPerMinute,
     recent7Days,
     weekMilliseconds,
     weekMaxMilliseconds,
     timeSlots,
     peakSlot,
+    hasUntrackedSlots,
     bookShares,
   }
 }
 
-export function formatLastReadDay(timestamp: number, today: string) {
-  if (!timestamp) return ''
-  const day = localDay(timestamp)
+export function formatLastReadDay(value: number | string, today: string) {
+  if (!value) return ''
+  const day = typeof value === 'number' ? localDay(value) : value
   const diff = dayNumber(today) - dayNumber(day)
-  if (diff <= 0) return '今天'
+  if (diff === 0) return '今天'
   if (diff === 1) return '昨天'
   if (day.slice(0, 4) === today.slice(0, 4)) return day.slice(5).replace('-', '/')
   return day.replaceAll('-', '/')

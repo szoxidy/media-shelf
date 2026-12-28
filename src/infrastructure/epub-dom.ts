@@ -23,14 +23,12 @@ export function canSnapEpubOffset(manager?: { settings: { direction?: string }; 
     && manager.layout?.name !== 'pre-paginated'
 }
 
-export function createEpubContainerBinding(onInteraction: () => void, onScroll?: () => void) {
+export function createEpubContainerBinding(onScroll: () => void) {
   let boundContainer: HTMLElement | undefined
 
   function unbind() {
     if (!boundContainer) return
-    boundContainer.removeEventListener('pointerdown', onInteraction)
-    boundContainer.removeEventListener('wheel', onInteraction)
-    if (onScroll) boundContainer.removeEventListener('scroll', onScroll)
+    boundContainer.removeEventListener('scroll', onScroll)
     boundContainer = undefined
   }
 
@@ -39,9 +37,7 @@ export function createEpubContainerBinding(onInteraction: () => void, onScroll?:
     unbind()
     if (!container) return
     boundContainer = container
-    container.addEventListener('pointerdown', onInteraction, { passive: true })
-    container.addEventListener('wheel', onInteraction, { passive: true })
-    if (onScroll) container.addEventListener('scroll', onScroll, { passive: true })
+    container.addEventListener('scroll', onScroll, { passive: true })
   }
 
   return { bind, unbind }
@@ -164,10 +160,10 @@ export function enhanceEpubTypographyDom(contents: Contents, prePaginated: boole
   for (const image of contents.document.querySelectorAll('img')) {
     image.setAttribute('draggable', 'false')
   }
-  for (const svg of contents.document.querySelectorAll('svg[preserveAspectRatio="none"]')) {
-    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
-  }
   if (!prePaginated) {
+    for (const svg of contents.document.querySelectorAll('svg[preserveAspectRatio="none"]')) {
+      if (svg.querySelector('image')) svg.setAttribute('preserveAspectRatio', 'xMidYMid meet')
+    }
     for (const heading of contents.document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
       if (contents.window.getComputedStyle(heading).position === 'absolute') {
         heading.classList.add('reader-flow-heading')

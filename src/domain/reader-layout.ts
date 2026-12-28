@@ -1,5 +1,24 @@
 export type PageLayout = 'auto' | 'single' | 'double'
 
+export function scrollProgress({ scrollHeight, clientHeight, scrollTop }: Pick<HTMLElement, 'scrollHeight' | 'clientHeight' | 'scrollTop'>) {
+  const distance = scrollHeight - clientHeight
+  return distance <= 0 ? 1 : Math.min(1, Math.max(0, scrollTop / distance))
+}
+
+export function scrollChapter(spine: { href: string; linear?: boolean }[], index: number) {
+  const linear = spine.flatMap((item, i) => item.linear === false ? [] : [i])
+  const indices = linear.length ? linear : spine.map((_, i) => i)
+  const position = indices.indexOf(index)
+  const before = position >= 0 ? position : indices.filter(i => i < index).length
+  const prev = indices[before - 1]
+  const next = indices[position >= 0 ? position + 1 : before]
+  return {
+    prev: prev === undefined ? undefined : spine[prev].href,
+    next: next === undefined ? undefined : spine[next].href,
+    position: position < 0 ? `${index + 1} / ${spine.length}` : `${position + 1} / ${indices.length}`,
+  }
+}
+
 export function comfortableTypography(width: number) {
   return {
     fontSize: width <= 600 ? 18 : 20,
@@ -21,7 +40,8 @@ export function epubColumnGap(margin: number, viewportWidth: number, doublePage:
 }
 
 export function usesDoublePage(layout: PageLayout, width: number, flow: string) {
-  return flow === 'paginated' && layout !== 'single' && width >= 760
+  if (flow !== 'paginated' || layout === 'single') return false
+  return layout === 'double' ? width >= 640 : width >= 760
 }
 
 export function adjacentPdfPage(page: number, total: number, spread: boolean, direction: 'next' | 'prev') {

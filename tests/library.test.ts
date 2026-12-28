@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createUserEntry, mergeShelfCollection, normalizeMedia, parseImportedCollection } from '../src/domain/library.ts'
+import { createUserEntry, mergeShelfCollection, normalizeMedia, privateBookEntryId } from '../src/domain/library.ts'
 import { filterMedia } from '../src/domain/shelf-query.ts'
 import { validateFileHeader } from '../src/domain/ebook-file.ts'
 import type { PrivateBook } from '../src/domain/ebook-file.ts'
@@ -188,16 +188,15 @@ test('按分类隐藏公开示意：任一分类导入至少 1 条后仅隐藏�
   assert.equal(trashedEbook.hiddenStarterKinds.size, 0)
   assert.deepEqual(trashedEbook.items.map(item => item.id), ['public-book-1', 'public-movie-1', 'public-tv-1'])
 
-  const imported = parseImportedCollection({ items: [{ id: 'public-tv-1', kind: 'tv', title: '我的剧集', status: 'current', tags: ['悬疑'] }] })
-  assert.equal(imported.length, 1)
-  assert.ok(imported[0].id.startsWith('user-'))
-  const withTv = mergeShelfCollection(starters, imported, [], {})
+  const series = createUserEntry({ kind: 'tv', title: '我的剧集', status: 'current', tags: ['悬疑'] })
+  assert.ok(series.id.startsWith('user-'))
+  const withTv = mergeShelfCollection(starters, [series], [], {})
   assert.deepEqual([...withTv.hiddenStarterKinds], ['tv'])
   assert.ok(withTv.items.every(item => item.id !== 'public-tv-1'))
-  assert.throws(() => parseImportedCollection([{ kind: 'movie', title: '坏封面', cover: 'javascript:alert(1)' }]), /封面地址无效/)
+  assert.throws(() => createUserEntry({ kind: 'movie', title: '坏封面', cover: 'javascript:alert(1)' }), /封面地址无效/)
 })
 
-test('书架合并优先展示本机电子书的元数据', () => {
+test('书架合并优先展示本机电子书的元数据，关联自建书目时不覆盖用户已填资料', () => {
   const book: PrivateBook = { id: 'metadata-book-123456', filename: '脏文件名.epub', format: 'epub', size: 12, blob: new Blob(), addedAt: '2026-12-15', entryId: null, trashed: false, metadata: {
     title: '合成元数据标题', subtitle: '合成副标题', creator: '合成作者', publisher: '合成出版社', year: '2024', cover: 'data:image/jpeg;base64,AA==', summary: '合成简介', tags: ['合成'], extractedVersion: 1,
   } }
@@ -210,6 +209,63 @@ test('书架合并优先展示本机电子书的元数据', () => {
   assert.equal(merged.items[0].year, '2024')
   assert.equal(merged.items[0].cover, 'data:image/jpeg;base64,AA==')
   assert.deepEqual(merged.items[0].tags, ['合成'])
+
+  const userBook = createUserEntry({ kind: 'book', title: '自建书名', creator: '自建作者', tags: ['精读'] })
+  const linked = mergeShelfCollection([], [userBook], [{ ...book, entryId: userBook.id, metadata: { ...book.metadata, manualFields: [] } }], {})
+  assert.equal(linked.items[0].title, '自建书名')
+  assert.equal(linked.items[0].creator, '自建作者')
+  assert.deepEqual(linked.items[0].tags, ['精读'])
+  assert.equal(linked.items[0].summary, '合成简介')
+
+  // 公开书目关联电子书：首页书架、电子书页与阅读器解析一致，保留原 private-book ID 与个人记录，显式手改优先
+  const publicBook = normalize([{
+    id: 'public-courage-to-be-disliked',
+    kind: 'book',
+    status: 'unmarked',
+    title: '被讨厌的勇气',
+    creator: '岸见一郎、古贺史健',
+    year: '2015',
+    cover: '/assets/public-covers/courage.webp',
+    summary: '公开目录简介',
+    tags: ['心理学', '自我成长'],
+  }])[0]
+  const catalog = createBookCatalog([publicBook])
+  const linkedPublic: PrivateBook = {
+    ...book,
+    id: 'courage-file-123456',
+    entryId: publicBook.id,
+    metadata: { title: 'Embedded', creator: 'EmbeddedAuthor', publisher: '内置出版社', summary: 'EmbeddedSummary', manualFields: [] },
+  }
+  const recordId = privateBookEntryId(linkedPublic.id)
+  const records = { [recordId]: { id: recordId, status: 'done' as const, score: 9, review: '保留感想', spoiler: false } }
+  for (const shelf of [
+    mergeShelfCollection([publicBook], [], [linkedPublic], records, b => catalog.describe(b as PrivateBook)),
+    mergeShelfCollection([publicBook], [], [linkedPublic], records),
+  ]) {
+    const item = shelf.items[0]
+    const desc = catalog.describe(linkedPublic)
+    assert.equal(item.id, recordId)
+    assert.equal(item.title, '被讨厌的勇气')
+    assert.equal(desc.title, '被讨厌的勇气')
+    assert.equal(item.creator, '岸见一郎、古贺史健')
+    assert.equal(item.publisher, '内置出版社')
+    assert.equal(item.year, '2015')
+    assert.equal(item.cover, publicBook.cover)
+    assert.equal(item.summary, publicBook.summary)
+    assert.deepEqual(item.tags, ['心理学', '自我成长'])
+    assert.equal(item.review, '保留感想')
+    assert.equal(item.score, 9)
+  }
+
+  const manuallyEdited: PrivateBook = {
+    ...linkedPublic,
+    metadata: { ...linkedPublic.metadata, title: '被讨厌的勇气（精读版）', manualFields: ['title'] },
+  }
+  assert.equal(
+    mergeShelfCollection([publicBook], [], [manuallyEdited], {}, b => catalog.describe(b as PrivateBook)).items[0].title,
+    '被讨厌的勇气（精读版）',
+  )
+  assert.equal(catalog.describe(manuallyEdited).title, '被讨厌的勇气（精读版）')
 })
 test('only declared example covers are eligible for the release build', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-example-assets-'))

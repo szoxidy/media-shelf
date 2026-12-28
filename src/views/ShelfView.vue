@@ -8,10 +8,11 @@ import { useShelfLibrary } from '../composables/useShelfLibrary.ts'
 import { useToast } from '../composables/useToast.ts'
 import {
   Compass, BookMarked, BookText, ChartNoAxesColumn, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
-  Search, LayoutGrid, List, Sun, Moon, Upload, Ellipsis, Check, LibraryBig,
+  Search, LayoutGrid, List, Sun, Moon, Upload, Ellipsis, LibraryBig,
   Brain, Users, Orbit, Info, Plus,
-  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical, LoaderCircle,
+  ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical,
 } from '@lucide/vue'
+import AppToast from '../components/AppToast.vue'
 import MediaCard from '../components/MediaCard.vue'
 import ShelfSpotlight from '../components/ShelfSpotlight.vue'
 import SelectMenu from '../components/SelectMenu.vue'
@@ -30,19 +31,19 @@ import { statusIcons } from '../components/status-icons.ts'
 import { dailySpotlight } from '../domain/spotlight.ts'
 import { siteConfig } from '../config/site.ts'
 import { filterEbookFiles, useFileDrop } from '../composables/useFileDrop.ts'
-import { importPrivateBooks } from '../storage/private-books.ts'
 
 const router = useRouter()
 const { dark, toggleTheme } = useTheme()
 const { filters, update } = useShelfQuery(router)
-const { message: toast, notify } = useToast()
+const { message: toast, tone: toastTone, nonce: toastNonce, notify } = useToast()
 const { day: spotlightDay } = useDailySpotlight()
 const demoMode = computed(() => filters.value.demo)
 const libraryTitle = ref<HTMLHeadingElement>()
 const archiveOpen = ref(false)
 const {
   items, records, archivedRecords, userEntryIds, privateBookIdFor, privateBookFor,
-  saveError, saveRecord, removeRecord, addEntry, removeEntry, refreshPrivateBooks, clearSaveError, updateItemInfo, reextractBook,
+  saveError, importing, importStatus, saveRecord, removeRecord, addEntry, removeEntry,
+  importEbooks, clearSaveError, updateItemInfo, reextractBook,
 } = useShelfLibrary(demoMode, notify)
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
@@ -69,8 +70,7 @@ const sidebarOpen = ref(false)
 const sidebarToggle = ref<HTMLButtonElement>()
 const sidebarClose = ref<HTMLButtonElement>()
 const toolsPanel = ref<HTMLElement>()
-const ebookImportBusy = ref(false)
-const ebookImportStatus = ref('')
+const reextracting = ref(false)
 
 const selected = computed(() => items.value.find(item => item.id === selectedId.value) || null)
 const filtered = computed(() => filterMedia(items.value, filters.value))
@@ -88,6 +88,12 @@ const topics = computed(() => featuredTopics.map(collection => ({
 })).filter(collection => collection.count > 0))
 const hasFilters = computed(() => hasShelfFilters(filters.value))
 const headline = computed(() => filters.value.kind === 'all' ? '全部收藏' : sectionLabels[filters.value.kind])
+function kindUnit(kind: MediaKind | ShelfSection) {
+  if (kind === 'book') return '本'
+  if (kind === 'movie' || kind === 'tv') return '部'
+  if (kind === 'notes') return '篇'
+  return '项'
+}
 const sectionIcons = { all: Compass, book: BookText, movie: Clapperboard, tv: Tv, notes: NotebookPen }
 const nav = (Object.keys(sectionLabels) as ShelfSection[]).map(value => ({ value, title: sectionLabels[value], icon: sectionIcons[value] }))
 const activeNav = computed(() => nav.findIndex(entry => entry.value === filters.value.kind))
@@ -120,7 +126,7 @@ async function toggleDemo(event: MouseEvent) {
 function reset() { void update(clearedFilters) }
 function openItem(item: MediaItem) { selectedId.value = item.id; clearSaveError() }
 function openPrivate(item?: MediaItem) {
-  toolsPanel.value?.hidePopover()
+  toolsPanel.value?.hidePopover?.()
   sidebarOpen.value = false
   selectedId.value = null
   const bookId = item ? privateBookIdFor(item.id) : undefined
@@ -133,15 +139,17 @@ function openPrivate(item?: MediaItem) {
 async function saveItemInfo(patch: Partial<MediaItem>) {
   if (!selected.value) return
   try { await updateItemInfo(selected.value.id, patch) }
-  catch (cause) { notify(cause instanceof Error ? cause.message : '信息保存失败，请重试。') }
+  catch (cause) { notify(cause instanceof Error ? cause.message : '信息保存失败，请重试。', 'error') }
 }
 async function reextractSelectedBook() {
-  if (!selected.value) return
+  if (!selected.value || reextracting.value) return
+  reextracting.value = true
   try { await reextractBook(selected.value.id) }
-  catch (cause) { notify(cause instanceof Error ? cause.message : '重新识别失败，请重试。') }
+  catch (cause) { notify(cause instanceof Error ? cause.message : '重新识别失败，请重试。', 'error') }
+  finally { reextracting.value = false }
 }
 function openAddDialog() {
-  toolsPanel.value?.hidePopover()
+  toolsPanel.value?.hidePopover?.()
   addError.value = ''
   const defaultKind = isMediaKind(filters.value.kind) ? filters.value.kind : 'book'
   entryDraft.value = { kind: defaultKind, title: '', subtitle: '', creator: '', publisher: '', year: '', status: 'unmarked', tags: '', cover: '', summary: '' }
@@ -191,32 +199,9 @@ async function submitEntry() {
   }
 }
 async function handleEbookDrop(files: File[]) {
-  if (demoMode.value || ebookImportBusy.value) return
-  const result = filterEbookFiles(files)
-  if (result.rejected.length) notify(`不支持 ${result.rejected.map(file => file.name).join('、')}，仅支持 EPUB / PDF。`)
-  if (!result.accepted.length) return
-  ebookImportBusy.value = true
-  ebookImportStatus.value = `正在导入 0 / ${result.accepted.length}`
-  let imported = 0
-  let duplicates = 0
-  const errors: string[] = []
-  try {
-    await importPrivateBooks(result.accepted, undefined, async progress => {
-      ebookImportStatus.value = `正在导入 ${progress.completed} / ${progress.total}`
-      if (progress.result) {
-        imported++
-        duplicates += Number(progress.result.duplicate)
-        await refreshPrivateBooks()
-      } else {
-        errors.push(`${progress.file.name}：${progress.error instanceof Error ? progress.error.message : '导入失败'}`)
-      }
-    })
-  } finally {
-    ebookImportBusy.value = false
-    ebookImportStatus.value = ''
-  }
-  const detail = duplicates ? `，${duplicates} 本已在书架` : ''
-  notify(`已导入 ${imported} 本电子书${detail}${errors.length ? `。${errors.join('；')}` : ''}`)
+  if (demoMode.value) return
+  const { accepted, rejected } = filterEbookFiles(files)
+  await importEbooks(accepted, { rejected })
 }
 const { isDragging, dragEnter, dragOver, dragLeave, drop } = useFileDrop(handleEbookDrop)
 async function handleRemoveEntry(id: string) {
@@ -231,30 +216,37 @@ function escapeSidebar(event: KeyboardEvent) {
   if (event.key === 'Escape') sidebarOpen.value = false
 }
 
-let drawerSwipe: { x: number; y: number; mode: 'open' | 'close' } | null = null
+let drawerSwipe: { id: number; x: number; y: number; closing: boolean } | null = null
+function cancelDrawerSwipe() { drawerSwipe = null }
+
 function onShellTouchStart(event: TouchEvent) {
-  if (!drawerViewport?.matches || event.touches.length !== 1) { drawerSwipe = null; return }
+  cancelDrawerSwipe()
+  if (!drawerViewport?.matches || event.touches.length !== 1) return
   const target = event.target as Element | null
-  if (target?.closest('dialog, input, textarea, select, .spotlight-stage')) { drawerSwipe = null; return }
+  if (target?.closest('dialog, [popover], input, textarea, select, [contenteditable], .spotlight-stage')) return
   const touch = event.touches[0]
-  if (sidebarOpen.value) {
-    drawerSwipe = { x: touch.clientX, y: touch.clientY, mode: 'close' }
-  } else if (touch.clientX >= 24 && touch.clientX <= 120) {
-    drawerSwipe = { x: touch.clientX, y: touch.clientY, mode: 'open' }
-  } else {
-    drawerSwipe = null
-  }
+  if (touch.clientX < 24 || (!sidebarOpen.value && touch.clientX > 120)) return
+  drawerSwipe = { id: touch.identifier, x: touch.clientX, y: touch.clientY, closing: sidebarOpen.value }
+}
+function onShellTouchMove(event: TouchEvent) {
+  if (!drawerSwipe) return
+  const touch = event.touches[0]
+  if (event.touches.length !== 1 || touch.identifier !== drawerSwipe.id) return cancelDrawerSwipe()
+  const dx = touch.clientX - drawerSwipe.x
+  const dy = Math.abs(touch.clientY - drawerSwipe.y)
+  if ((dy > 8 && dy > Math.abs(dx)) || (drawerSwipe.closing ? dx > 8 : dx < -8)) cancelDrawerSwipe()
 }
 function onShellTouchEnd(event: TouchEvent) {
   const swipe = drawerSwipe
-  drawerSwipe = null
-  if (!swipe || event.touches.length > 0) return
+  cancelDrawerSwipe()
+  if (!swipe || !drawerViewport?.matches || swipe.closing !== sidebarOpen.value || event.touches.length) return
   const touch = event.changedTouches[0]
-  if (!touch) return
-  const dx = touch.clientX - swipe.x
+  if (touch?.identifier !== swipe.id) return
+  const dx = swipe.closing ? swipe.x - touch.clientX : touch.clientX - swipe.x
   const dy = Math.abs(touch.clientY - swipe.y)
-  if (swipe.mode === 'open' && dx >= 52 && dx > dy * 1.6) sidebarOpen.value = true
-  else if (swipe.mode === 'close' && dx <= -48 && Math.abs(dx) > dy * 1.4) sidebarOpen.value = false
+  if (dx < 48 || dx <= dy * 1.5) return
+  if (event.cancelable) event.preventDefault()
+  sidebarOpen.value = !swipe.closing
 }
 
 watch(sidebarOpen, async open => {
@@ -268,21 +260,28 @@ watch(sidebarOpen, async open => {
 
 let drawerViewport: MediaQueryList | undefined
 function closeSidebarOnWideScreen(event: MediaQueryListEvent) {
+  cancelDrawerSwipe()
   if (!event.matches) sidebarOpen.value = false
 }
 onMounted(() => {
   drawerViewport = window.matchMedia('(max-width: 960px)')
   drawerViewport.addEventListener('change', closeSidebarOnWideScreen)
+  window.addEventListener('orientationchange', cancelDrawerSwipe)
+  window.addEventListener('blur', cancelDrawerSwipe)
   window.addEventListener('keydown', escapeSidebar)
 })
 onBeforeUnmount(() => {
   drawerViewport?.removeEventListener('change', closeSidebarOnWideScreen)
+  window.removeEventListener('orientationchange', cancelDrawerSwipe)
+  window.removeEventListener('blur', cancelDrawerSwipe)
   window.removeEventListener('keydown', escapeSidebar)
 })
 </script>
 
 <template>
-  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }" @dragenter="!demoMode && dragEnter($event)" @dragover="!demoMode && dragOver($event)" @dragleave="!demoMode && dragLeave($event)" @drop="!demoMode && drop($event)" @touchstart.passive="onShellTouchStart" @touchend.passive="onShellTouchEnd">
+  <div class="app-shell" :class="{ 'app-shell--expanded': sidebarOpen }"
+    @dragenter="!demoMode && dragEnter($event)" @dragover="!demoMode && dragOver($event)" @dragleave="!demoMode && dragLeave($event)" @drop="!demoMode && drop($event)"
+    @touchstart.passive="onShellTouchStart" @touchmove.passive="onShellTouchMove" @touchcancel="cancelDrawerSwipe" @touchend="onShellTouchEnd">
     <Transition name="scrim">
       <button v-if="sidebarOpen" class="sidebar-scrim" aria-label="关闭导航" @click="sidebarOpen = false"></button>
     </Transition>
@@ -350,7 +349,7 @@ onBeforeUnmount(() => {
 
         <section class="library-section" aria-labelledby="library-title">
           <div class="library-heading">
-            <div class="library-title-row"><h1 id="library-title" ref="libraryTitle" tabindex="-1">{{ filters.topic || headline }}</h1><span>{{ filtered.length }}</span></div>
+            <div class="library-title-row"><h1 id="library-title" ref="libraryTitle" tabindex="-1">{{ filters.topic || headline }}</h1><span>共 {{ filtered.length }} {{ kindUnit(filters.topic ? 'book' : filters.kind) }}</span></div>
             <div class="library-actions">
               <div v-if="demoMode" class="demo-mode">
                 <span><FlaskConical :size="14" aria-hidden="true" />示例</span>
@@ -381,7 +380,7 @@ onBeforeUnmount(() => {
             <section v-for="group in groups" :key="group.kind" class="shelf-group" :aria-labelledby="`group-${group.kind}`">
               <div class="library-title-row">
                 <h2 :id="`group-${group.kind}`"><component :is="sectionIcons[group.kind]" :size="17" aria-hidden="true" />{{ kindLabels[group.kind] }}</h2>
-                <span>{{ group.total }}</span>
+                <span>{{ group.total }} {{ kindUnit(group.kind) }}</span>
                 <button v-if="group.total > group.items.length" class="text-button" :aria-label="`查看全部${kindLabels[group.kind]}`" @click="selectKind(group.kind)">
                   查看全部<ChevronRight :size="14" aria-hidden="true" />
                 </button>
@@ -405,7 +404,7 @@ onBeforeUnmount(() => {
       </div>
     </main>
 
-    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :user-created="!!(selected && userEntryIds.has(selected.id))" :private-book="selected ? privateBookFor(selected.id) : undefined" :demo="filters.demo" :save-error="saveError" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" @remove-entry="handleRemoveEntry" @update-info="saveItemInfo" @reextract="reextractSelectedBook" />
+    <MediaDetail :item="selected" :local="!!(selected && records[selected.id])" :user-created="!!(selected && userEntryIds.has(selected.id))" :private-book="selected ? privateBookFor(selected.id) : undefined" :demo="filters.demo" :save-error="saveError" :reextracting="reextracting" @close="selectedId = null" @private="openPrivate" @save="saveRecord" @reset="removeRecord" @remove-entry="handleRemoveEntry" @update-info="saveItemInfo" @reextract="reextractSelectedBook" />
     <BaseDialog :open="addOpen" title="添加书影音" @close="addOpen = false">
       <div class="add-entry-dialog">
         <h2>添加书影音</h2>
@@ -455,8 +454,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </BaseDialog>
-    <Transition name="toast"><div v-if="toast" class="toast" role="status"><Check :size="17" />{{ toast }}</div></Transition>
-    <div v-if="ebookImportBusy" class="toast" role="status" aria-live="polite"><LoaderCircle class="spin" :size="17" />{{ ebookImportStatus }}</div>
+    <AppToast :message="importing ? importStatus : toast" :busy="importing" :tone="toastTone" :nonce="toastNonce" />
     <FileDropOverlay :open="isDragging && !demoMode" />
   </div>
 </template>

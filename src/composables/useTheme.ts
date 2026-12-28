@@ -5,20 +5,15 @@ import { readStorage, storageKeys, writeStorage } from '../storage/browser-stora
 const dark = ref(document.documentElement.dataset.theme === 'dark')
 let initialized = false
 
-/** Replace the theme-color meta node so iOS Safari repaints the browser chrome immediately. */
-export function syncBrowserThemeColor(color: string, background = color) {
-  const existing = document.querySelector?.<HTMLMetaElement>('meta[name="theme-color"]')
-  if (document.head && typeof document.createElement === 'function') {
-    existing?.remove()
-    const next = document.createElement('meta')
-    next.name = 'theme-color'
-    next.content = color
-    document.head.appendChild(next)
-  } else {
-    existing?.setAttribute('content', color)
-  }
-  if (document.documentElement.style) document.documentElement.style.backgroundColor = background
-  if (document.body?.style) document.body.style.backgroundColor = background
+/** Safari 切换顶栏颜色时需要新节点，回弹区域跟随同一背景。 */
+export function syncBrowserThemeColor(color: string) {
+  const next = document.createElement('meta')
+  next.name = 'theme-color'
+  next.content = color
+  document.querySelector('meta[name="theme-color"]')?.remove()
+  document.head.appendChild(next)
+  document.documentElement.style.backgroundColor = color
+  document.body.style.backgroundColor = color
 }
 
 export function restoreSiteThemeColor() {

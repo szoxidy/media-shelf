@@ -12,13 +12,16 @@ import {
   flattenEpubToc,
   normalizeEpubNavigation,
   openLocalEpub,
+  prependEpubPolicy,
   resolveActiveChapterHref,
   resolveEpubLinkTarget,
   serializeEpubCssRules,
   resolveEpubSectionHref,
 } from '../src/domain/epub-source.ts'
+import { classifyReaderTouch, viewportTouchPoint } from '../src/domain/reader-gestures.ts'
+import { scrollChapter, scrollProgress } from '../src/domain/reader-layout.ts'
 import { buildEpubThemeStyles } from '../src/domain/reader-appearance.ts'
-import { readerTypographyWeight } from '../src/domain/reader-fonts.ts'
+import { readerFontFamily, readerTypographyWeight } from '../src/domain/reader-fonts.ts'
 import { noteLabel, notePosition, noteTarget } from '../src/domain/reader-notes.ts'
 import {
   alignEpubPaginatedScrollOffset,
@@ -173,7 +176,16 @@ function deferred() {
 }
 
 // 运行实际 composable、Vue watcher 和内存 EPUB。仅控制渲染边界，复现指定的完成顺序。
-async function mountReader(t: TestContext) {
+async function mountReader(
+  t: TestContext,
+  options?: {
+    totalPages?: number
+    sectionText?: string
+    scrolled?: { scrollHeight: number; clientHeight: number }
+    canCountChars?: () => boolean
+    onReadChars?: (chars: number) => void
+  },
+) {
   let unmount: (() => void) | undefined
   t.after(() => unmount?.())
   stubGlobal(t, 'window', { URL, decodeURIComponent })
@@ -195,16 +207,27 @@ async function mountReader(t: TestContext) {
   const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
   const noop = () => {}
   const cfi = (page: number) => `epubcfi(/6/2!/4/2:${page})`
+  const totalPages = options?.totalPages ?? 10
   let page = 1
   const location = () => {
-    const point = { cfi: cfi(page), index: 0, displayed: { page, total: 10 } }
-    return { start: point, end: point, atStart: page === 1, atEnd: false }
+    const point = { cfi: cfi(page), index: 0, displayed: { page, total: totalPages } }
+    return { start: point, end: point, atStart: page === 1, atEnd: page >= totalPages }
   }
+  const scrollListeners = new Map<string, () => void>()
+  const container = options?.scrolled ? {
+    scrollTop: 0,
+    scrollHeight: options.scrolled.scrollHeight,
+    clientHeight: options.scrolled.clientHeight,
+    addEventListener: (name: string, fn: () => void) => { scrollListeners.set(name, fn) },
+    removeEventListener: (name: string) => { scrollListeners.delete(name) },
+  } : undefined
   let relocate = (_location: ReturnType<typeof location>) => {}
+  let contentHook: ((contents: unknown) => void | Promise<void>) | undefined
   const displays: string[] = []
   const rendition = {
-    settings: { flow: 'paginated', spread: 'none' },
-    hooks: { content: { register: noop } },
+    settings: { flow: options?.scrolled ? 'scrolled-doc' : 'paginated', spread: 'none' },
+    manager: container ? { container, writingMode: 'horizontal-tb', settings: { direction: 'ltr', axis: 'vertical', gap: 0 }, views: [] } : undefined,
+    hooks: { content: { register: (fn: (contents: unknown) => void | Promise<void>) => { contentHook = fn } } },
     themes: { register: noop, select: noop, override: t.mock.fn(noop) },
     on: (_event: string, listener: typeof relocate) => { relocate = listener },
     q: { enqueue: async (action: () => void) => action() },
@@ -212,18 +235,41 @@ async function mountReader(t: TestContext) {
     currentLocation: location,
     display: async (target = '') => {
       displays.push(target)
+      if (options?.sectionText && contentHook) {
+        stubGlobal(t, 'NodeFilter', { SHOW_TEXT: 4 })
+        const fakeDoc = {
+          body: { innerText: options.sectionText, textContent: options.sectionText },
+          head: { appendChild: noop },
+          getElementById: () => null,
+          createElement: () => ({ dataset: {}, style: {}, setAttribute: noop }),
+          createTreeWalker: () => ({ nextNode: () => null }),
+          querySelectorAll: () => [],
+          addEventListener: noop,
+        }
+        await contentHook({
+          sectionIndex: 0,
+          document: fakeDoc,
+          window: { frameElement: null, getSelection: () => null },
+        })
+      }
       page = target === 'chapter.xhtml#second' ? 2 : Number(target.match(/:(\d+)\)$/)?.[1] ?? 1)
       relocate(location())
     },
-    next: async () => { page++; relocate(location()) },
+    next: async () => { page = Math.min(totalPages, page + 1); relocate(location()) },
+    prev: async () => { page = Math.max(1, page - 1); relocate(location()) },
     flow(value: string) { this.settings.flow = value },
+    spread(value: string) { this.settings.spread = value },
     reportLocation: async () => { relocate(location()) },
     destroy: noop,
   }
   t.mock.method(require('epubjs').Book.prototype, 'renderTo', () => rendition)
   const file = shallowRef<PrivateBook | null>({ id: 'test', filename: 'test.epub', format: 'epub', blob: await createEpubFixture(),
     size: 1, addedAt: '', entryId: null, trashed: false })
-  const preferences = ref(defaultReaderPreferences(800, false))
+  const preferences = ref({
+    ...defaultReaderPreferences(800, false),
+    ...(options?.scrolled ? { flow: 'scrolled-doc' as const } : {}),
+  })
+  const doublePage = ref(false)
   let reader!: ReturnType<typeof useEpubReader>
   const settled = t.mock.fn(noop)
   const node = () => ({})
@@ -232,8 +278,9 @@ async function mountReader(t: TestContext) {
     insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
   }).createApp({ setup() {
     reader = useEpubReader({ file, preferences, host: shallowRef({ clientWidth: 800, clientHeight: 600,
-      getBoundingClientRect: node } as HTMLElement), readerTheme: ref('paper'), doublePage: ref(false),
-      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: settled })
+      getBoundingClientRect: node } as HTMLElement), readerTheme: ref('paper'), doublePage,
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: settled,
+      canCountChars: options?.canCountChars, onReadChars: options?.onReadChars })
     return () => null
   } })
   app.mount({})
@@ -245,7 +292,15 @@ async function mountReader(t: TestContext) {
   writes.length = 0
   displays.length = 0
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  return { reader, rendition, preferences, file, displays, writes, cfi, settled }
+  return {
+    reader, rendition, preferences, doublePage, file, displays, writes, cfi, settled,
+    emitRelocated: (p: number) => { page = p; relocate(location()) },
+    scrollTo: (top: number) => {
+      if (!container) return
+      container.scrollTop = top
+      scrollListeners.get('scroll')?.()
+    },
+  }
 }
 
 test('跳章未落定时合并字体、字号和阅读模式，落定后只按目标页排版', async t => {
@@ -467,6 +522,12 @@ test('EPUB 字体字重与样式构建区分可变字体与静态字体', () => 
   const serialized = serializeEpubCssRules(scrolled)
   assert.ok(serialized.includes('padding-left:48px !important'))
   assert.ok(serialized.includes('-webkit-user-drag:none'))
+  assert.equal(readerFontFamily('systemSerif').includes('Georgia'), false)
+  assert.equal(readerFontFamily('serif').startsWith('"ShelfReaderSerif"'), true)
+  assert.equal(readerFontFamily('wenkai').startsWith('"ShelfReaderWenKai"'), true)
+  const headingKey = Object.keys(systemOnly).find(key => key.includes('h1, h2, h3'))
+  assert.ok(headingKey)
+  assert.equal(systemOnly[headingKey]['font-variant-numeric'], 'lining-nums proportional-nums !important')
 })
 
 test('书内相对链接、锚点、外链与无效链接按当前章节路径正确解析', () => {
@@ -613,16 +674,57 @@ test('滚动模式独立按章节索引计算首末边界、切章并按真实�
   }
   let relocate = (_loc: ReturnType<typeof location>) => {}
   const displays: string[] = []
+  let opened: Promise<unknown>
+  const rect = (top: number, bottom: number) => ({ left: 0, right: 390, top, bottom, width: 390, height: bottom - top })
+  const textNodes = [
+    { data: '首段文字', cfi: 'epubcfi(/6/2!/4/2:0)', parentElement: { closest: () => null, getBoundingClientRect: () => rect(40, 100) }, box: rect(40, 100) },
+    { data: '中段文字', cfi: 'epubcfi(/6/2!/4/6:0)', parentElement: { closest: () => null, getBoundingClientRect: () => rect(650, 710) }, box: rect(650, 710) },
+  ]
+  const scrolledContents = [{
+    cfiBase: '/6/2',
+    window: {
+      frameElement: {
+        isConnected: true,
+        getBoundingClientRect: () => rect(-container.scrollTop, 1600 - container.scrollTop),
+      },
+    },
+    document: {
+      body: {},
+      head: { appendChild: noop },
+      getElementById: () => null,
+      createElement: () => ({ dataset: {}, style: {}, setAttribute: noop }),
+      querySelectorAll: () => [],
+      createTreeWalker: () => {
+        let i = 0
+        return { nextNode: () => textNodes[i++] ?? null }
+      },
+      createRange: () => {
+        let currentNode = textNodes[0]
+        return {
+          selectNodeContents(node: typeof textNodes[number]) { currentNode = node },
+          setStart(node: typeof textNodes[number]) { currentNode = node },
+          setEnd() {},
+          collapse() {},
+          getBoundingClientRect: () => currentNode.box,
+          getClientRects: () => [currentNode.box],
+          get cfi() { return currentNode.cfi },
+        }
+      },
+    },
+    cfiFromRange: (r: { cfi: string }) => r.cfi,
+  }]
+  stubGlobal(t, 'NodeFilter', { SHOW_TEXT: 4 })
   const rendition = {
     settings: { flow: 'scrolled-doc', spread: 'none' },
-    manager: { container, settings: { direction: 'ltr', axis: 'vertical', gap: 0 }, views: [] },
+    manager: { container, writingMode: 'horizontal-tb', settings: { direction: 'ltr', axis: 'vertical', gap: 0 }, views: [] },
     hooks: { content: { register: noop } },
     themes: { register: noop, select: noop, override: noop },
     on: (_event: string, listener: typeof relocate) => { relocate = listener },
     q: { enqueue: async (action: () => void) => action() },
-    getContents: () => [],
+    getContents: () => scrolledContents,
     currentLocation: location,
     display: async (target = '') => {
+      await opened
       displays.push(target)
       if (target.includes('c2.xhtml')) chapterIdx = 1
       else if (target.includes('c1.xhtml')) chapterIdx = 0
@@ -634,7 +736,10 @@ test('滚动模式独立按章节索引计算首末边界、切章并按真实�
     reportLocation: async () => { relocate(location()) },
     destroy: noop,
   }
-  t.mock.method(require('epubjs').Book.prototype, 'renderTo', () => rendition)
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', function (this: { opened: Promise<unknown> }) {
+    opened = this.opened
+    return rendition
+  })
   const file = shallowRef<PrivateBook | null>({ id: 'multi', filename: 'multi.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
   const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as const })
   let reader!: ReturnType<typeof useEpubReader>
@@ -643,7 +748,7 @@ test('滚动模式独立按章节索引计算首末边界、切章并按真实�
     createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
     insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
   }).createApp({ setup() {
-    reader = useEpubReader({ file, preferences, host: shallowRef({ clientWidth: 390, clientHeight: 700, getBoundingClientRect: node } as HTMLElement),
+    reader = useEpubReader({ file, preferences, host: shallowRef({ clientWidth: 390, clientHeight: 600, getBoundingClientRect: () => rect(0, 600) } as HTMLElement),
       readerTheme: ref('paper'), doublePage: ref(false),
       onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop })
     return () => null
@@ -677,4 +782,209 @@ test('滚动模式独立按章节索引计算首末边界、切章并按真实�
   assert.equal(displays.at(-1), 'c1.xhtml')
   assert.equal(reader.atStart.value, true)
   assert.equal(reader.atEnd.value, false)
+
+  // First user scroll without epub.js relocated must flush the exact scrolled paragraph CFI, not the stale chapter start
+  const storedPositions: string[] = []
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: (_k: string, v: string) => storedPositions.push(v) })
+  container.scrollTop = 620
+  listeners.get('scroll')?.()
+  reader.flushPosition()
+  assert.equal(storedPositions.at(-1), 'epubcfi(/6/2!/4/6:0)')
+})
+
+test('短章节逐页翻阅正确累计字数，暂停翻页与主动跳章不误计字数', async t => {
+  let counting = true
+  const readDeltas: number[] = []
+  const { reader } = await mountReader(t, {
+    totalPages: 3,
+    sectionText: '测'.repeat(1200),
+    canCountChars: () => counting,
+    onReadChars: chars => readDeltas.push(chars),
+  })
+
+  // 1200 字共 3 页：第 1 -> 2 页累计 400 字（不再因 > 25% 误判为跳读归零）
+  await reader.turn('next')
+  assert.deepEqual(readDeltas, [400])
+
+  // 暂停计时期间翻到第 3 页：不计字数，但水位推进到第 3 页
+  counting = false
+  await reader.turn('next')
+  assert.deepEqual(readDeltas, [400])
+
+  // 恢复计时后翻回第 2 页再翻到第 3 页：不把暂停期间翻过的页补记进来
+  counting = true
+  await reader.turn('prev')
+  await reader.turn('next')
+  assert.deepEqual(readDeltas, [400])
+
+  // 主动目录跳转同样不计字数
+  await reader.navigate('chapter.xhtml#second')
+  assert.deepEqual(readDeltas, [400])
+})
+
+test('滚屏阅读在不同滚距下保持一致字数累计，回滚、暂停与大跨度拖动不产生虚假字数', async t => {
+  for (const step of [100, 40, 20]) {
+    await t.test(`step=${step}px`, async st => {
+      let total = 0
+      const { scrollTo } = await mountReader(st, {
+        sectionText: '字'.repeat(10_000),
+        scrolled: { scrollHeight: 10_600, clientHeight: 600 },
+        canCountChars: () => true,
+        onReadChars: chars => { total += chars },
+      })
+      for (let top = step; top <= 10_000; top += step) scrollTo(top)
+      assert.equal(total, 10_000)
+    })
+  }
+
+  await t.test('回滚不重复累计、暂停恢复不补算、大跨度拖动不计字数', async st => {
+    let counting = true
+    let total = 0
+    const { scrollTo } = await mountReader(st, {
+      sectionText: '字'.repeat(10_000),
+      scrolled: { scrollHeight: 10_600, clientHeight: 600 },
+      canCountChars: () => counting,
+      onReadChars: chars => { total += chars },
+    })
+    for (let top = 40; top <= 2000; top += 40) scrollTo(top)
+    assert.equal(total, 2000)
+
+    for (let top = 1960; top >= 1000; top -= 40) scrollTo(top)
+    for (let top = 1040; top <= 2000; top += 40) scrollTo(top)
+    assert.equal(total, 2000)
+
+    counting = false
+    for (let top = 2040; top <= 4000; top += 40) scrollTo(top)
+    counting = true
+    for (let top = 4040; top <= 4400; top += 40) scrollTo(top)
+    assert.equal(total, 2400)
+
+    scrollTo(9000)
+    assert.equal(total, 2400)
+    for (let top = 9020; top <= 10_000; top += 20) scrollTo(top)
+    assert.equal(total, 3400)
+  })
+})
+
+test('连续切换单双页时锁定原始阅读锚点，迟到的 relocated 不会把位置逐次往回拖漂', async t => {
+  const { reader, doublePage, displays, writes, cfi, emitRelocated } = await mountReader(t)
+  // 翻到第 5 页建立真实锚点
+  for (let i = 0; i < 4; i++) await reader.turn('next')
+  assert.equal(writes.at(-1)?.[1], cfi(5))
+  displays.length = 0
+  writes.length = 0
+
+  // 切双页，再模拟 epub.js 迟到 relocated 报出一个更靠前的页首 CFI（page 3）
+  doublePage.value = true
+  await nextTick()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(displays.at(-1), cfi(5))
+  assert.equal(writes.at(-1)?.[1], cfi(5))
+  emitRelocated(3)
+
+  // 再切回单页：仍应精确锚回 cfi(5)，不能被迟到 relocated 拖成 cfi(3)
+  doublePage.value = false
+  await nextTick()
+  t.mock.timers.tick(60)
+  await nextTurn()
+  assert.equal(displays.at(-1), cfi(5))
+  assert.equal(writes.at(-1)?.[1], cfi(5))
+
+  // 用户真正翻页后解锁锚点，新位置生效
+  await reader.turn('next')
+  assert.equal(writes.at(-1)?.[1], cfi(6))
+})
+
+test('章节没有 head 时也在首个书内标记前注入 script-src none CSP，并保留已替换资源', () => {
+  const section = { output: '<html><body><img src="blob:cover"></body></html>' }
+  prependEpubPolicy('original', section)
+  assert.match(section.output, /^<!doctype html><meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'none'[^"]*"><html>/)
+  assert.ok(section.output.includes('blob:cover'))
+})
+
+test('滚动切章跳过非线性附录，滚动进度正确处理回弹与一屏短章', () => {
+  const spine = [{ href: 'a' }, { href: 'notes', linear: false }, { href: 'b' }]
+  assert.equal(scrollChapter(spine, 0).prev, undefined)
+  assert.equal(scrollChapter(spine, 0).next, 'b')
+  assert.equal(scrollChapter(spine, 2).prev, 'a')
+  assert.equal(scrollChapter(spine, 2).next, undefined)
+  assert.equal(scrollChapter(spine, 1).prev, 'a')
+  assert.equal(scrollChapter(spine, 1).next, 'b')
+  const container = { scrollHeight: 1500, clientHeight: 500, scrollTop: 0 }
+  assert.deepEqual([-5, 0, 380, 1005].map(scrollTop => scrollProgress({ ...container, scrollTop })), [0, 0, .38, 1])
+  assert.equal(scrollProgress({ ...container, scrollHeight: 350 }), 1)
+})
+
+test('分页 iframe 已横移一栏时，按主视口坐标识别滑动和点击区', () => {
+  const frame = { left: -380, top: 60 }
+  const point = { clientX: 690, clientY: 20, screenX: 12, screenY: 400 }
+  const start = viewportTouchPoint(point, frame)
+  const end = viewportTouchPoint({ ...point, clientX: 560 }, frame)
+  assert.deepEqual(start, { x: 310, y: 80 })
+  assert.deepEqual(viewportTouchPoint(point), { x: 690, y: 20 })
+  const action = (x: number, to = x) => classifyReaderTouch({
+    startX: x, startY: start.y, endX: to, endY: end.y, tapX: to,
+    durationMs: 100, viewportWidth: 390, flow: 'paginated',
+  })
+  assert.equal(action(start.x, end.x), 'next')
+  assert.deepEqual([action(90), action(195), action(start.x)], ['prev', 'toggle-chrome', 'next'])
+})
+
+test('EPUB 渲染无论任何浏览器 UA 都严格禁用 allowScriptedContent', async t => {
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  stubGlobal(t, 'window', { URL, decodeURIComponent })
+  stubGlobal(t, 'navigator', { userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' })
+  stubGlobal(t, 'requestAnimationFrame', setImmediate)
+  stubGlobal(t, 'cancelAnimationFrame', clearImmediate)
+  stubGlobal(t, 'matchMedia', () => ({ matches: true }))
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: () => {} })
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  let capturedOptions: Record<string, unknown> | undefined
+  const noop = () => {}
+  const rendition = {
+    settings: { flow: 'paginated', spread: 'none' },
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: noop },
+    on: noop,
+    q: { enqueue: async (fn: () => void) => fn() },
+    getContents: () => [],
+    currentLocation: () => undefined,
+    display: async () => {},
+    reportLocation: async () => {},
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', (_host: unknown, options: Record<string, unknown>) => {
+    capturedOptions = options
+    return rendition
+  })
+  const file = shallowRef<PrivateBook | null>({ id: 'sec', filename: 'sec.epub', format: 'epub', blob: await createEpubFixture(), size: 1, addedAt: '', entryId: null, trashed: false })
+  let reader!: ReturnType<typeof useEpubReader>
+  const node = () => ({})
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({
+      file, preferences: ref(defaultReaderPreferences(834, true)),
+      host: shallowRef({ clientWidth: 834, clientHeight: 1194, getBoundingClientRect: node } as HTMLElement),
+      readerTheme: ref('paper'), doublePage: ref(true),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop,
+    })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>(resolve => watch(reader.loading, loading => { if (!loading) resolve() }))
+  assert.equal(capturedOptions?.allowScriptedContent, false)
 })

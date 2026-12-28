@@ -35,9 +35,12 @@ export function isVariableWeightFont(key: ReaderFontKey) {
 
 export function readerFontFamily(key: ReaderFontKey) {
   const font: ReaderFontDefinition = readerFonts[key]
+  if (font.face && !font.localOnly) {
+    return `${font.family}, "Cambria Math", "STIX Two Math", "Noto Sans Math"`
+  }
   const latin = font.latin === 'sans'
     ? '"Segoe UI", "Helvetica Neue", Arial'
-    : 'Georgia, "Times New Roman"'
+    : 'ui-serif, "Times New Roman"'
   return `${latin}, ${font.family}, "Cambria Math", "STIX Two Math", "Noto Sans Math"`
 }
 

@@ -11,7 +11,7 @@ import { localDay } from '../domain/reading.ts'
 import { compressImageFile } from '../infrastructure/image-compression.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
 import type { MediaItem, PersonalRecord, ShelfStatus } from '../domain/library.ts'
-const props = defineProps<{ item: MediaItem | null; local?: boolean; userCreated?: boolean; privateBook?: PrivateBook; demo?: boolean; saveError?: string }>()
+const props = defineProps<{ item: MediaItem | null; local?: boolean; userCreated?: boolean; privateBook?: PrivateBook; demo?: boolean; saveError?: string; infoSaveError?: string; reextracting?: boolean }>()
 const emit = defineEmits<{ close: []; private: [item: MediaItem]; save: [record: PersonalRecord]; reset: [id: string]; removeEntry: [id: string]; updateInfo: [patch: Partial<MediaItem>]; reextract: [] }>()
 const editing = ref(false)
 const infoEditing = ref(false)
@@ -41,6 +41,7 @@ watch(() => props.item, (item, previous) => {
 }, { immediate: true })
 const statuses = computed(() => shelfStatuses.map(value => ({ value, label: statusLabel({ kind: props.item?.kind || 'book', status: value }) })))
 const canEditInfo = computed(() => !props.demo && (!!props.userCreated || !!props.privateBook))
+const readingUrl = computed(() => props.privateBook ? undefined : safePublicUrl(props.item?.readingUrl))
 const metaLine = computed(() => {
   if (!props.item) return ''
   return [props.item.creator, props.item.publisher, props.item.year].filter(Boolean).join(' · ')
@@ -90,8 +91,6 @@ function saveInfo() {
     <div v-if="item" class="detail-layout">
       <div class="detail-aside">
         <CoverImage :item="item" eager />
-        <a v-if="safePublicUrl(item.readingUrl)" class="detail-read button button--primary" :href="safePublicUrl(item.readingUrl)" target="_blank" rel="noopener noreferrer"><ExternalLink :size="17" />读原文</a>
-        <button v-else-if="item.kind === 'book'" class="detail-read button button--primary" @click="emit('private', item)"><BookOpen :size="17" />阅读</button>
       </div>
       <div class="detail-copy">
         <header class="detail-heading">
@@ -99,9 +98,17 @@ function saveInfo() {
         <p v-if="metaLine" class="detail-meta">{{ metaLine }}</p>
         <div v-if="hasStateLine" class="detail-state"><span v-if="item.status !== 'unmarked'" class="status-label" :class="`status-label--${item.status}`">{{ statusLabel(item) }}</span><span v-if="item.score !== undefined" class="detail-rating"><Star :size="15" fill="currentColor" />{{ item.score.toFixed(1) }}<small>/ 10</small></span><span v-if="demo" class="example-pill">示例</span><span v-else-if="userCreated" class="example-pill">自建</span><span v-if="local" class="example-pill">本地</span></div>
         <div v-if="item.tags.length" class="detail-tags"><span v-for="tag in item.tags" :key="tag">{{ tag }}</span></div>
-        <div v-if="canEditInfo" class="detail-info-actions"><button class="text-button" type="button" @click="toggleInfoEditing"><PencilLine :size="14" />{{ infoEditing ? '收起编辑' : '编辑信息' }}</button><button v-if="privateBook" class="text-button" type="button" @click="emit('reextract')"><RefreshCw :size="14" />重新识别</button></div>
+        <div v-if="canEditInfo" class="detail-info-actions">
+          <button class="text-button" type="button" @click="toggleInfoEditing"><PencilLine :size="14" />{{ infoEditing ? '收起编辑' : '编辑信息' }}</button>
+          <button v-if="privateBook" class="text-button" type="button" :disabled="reextracting" @click="emit('reextract')"><RefreshCw :size="14" :class="{ spin: reextracting }" />{{ reextracting ? '识别中…' : '重新识别' }}</button>
+        </div>
         </header>
+        <div v-if="readingUrl || item.kind === 'book'" class="detail-actions">
+          <a v-if="readingUrl" class="detail-read button button--primary" :href="readingUrl" target="_blank" rel="noopener noreferrer"><ExternalLink :size="17" />读原文</a>
+          <button v-else-if="item.kind === 'book'" class="detail-read button button--primary" @click="emit('private', item)"><BookOpen :size="17" />阅读</button>
+        </div>
         <div class="detail-body">
+        <p v-if="infoSaveError" class="form-error" role="alert">{{ infoSaveError }}</p>
         <Transition name="record-editor">
           <form v-if="infoEditing" class="record-form detail-info-form" @submit.prevent="saveInfo">
             <label class="record-form__full"><span>名称</span><input v-model="infoDraft.title" type="text" required maxlength="160"></label>

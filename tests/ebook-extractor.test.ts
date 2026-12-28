@@ -57,11 +57,11 @@ function zipEntry(name: string, data: Uint8Array, offset: number) {
   return { local, central }
 }
 
-function createLargeEpub() {
+function createEpub(fillerSize: number) {
   const container = new TextEncoder().encode('<?xml version="1.0"?><container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>')
   const opf = new TextEncoder().encode('<?xml version="1.0"?><package><metadata><dc:title xmlns:dc="http://purl.org/dc/elements/1.1/">合成大书</dc:title><dc:creator xmlns:dc="http://purl.org/dc/elements/1.1/">合成作者</dc:creator></metadata><manifest><item id="cover" href="cover.jpg" media-type="image/jpeg" properties="cover-image"/></manifest></package>')
   const cover = new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
-  const filler = new Uint8Array(50 * 1024 * 1024)
+  const filler = new Uint8Array(fillerSize)
   const sources = [
     ['META-INF/container.xml', container],
     ['OPS/book.opf', opf],
@@ -103,7 +103,7 @@ test('原生 EPUB 读取器只读取目录和目标条目', async () => {
     return originalSlice.call(this, start, end, contentType)
   }
   try {
-    const epub = createLargeEpub()
+    const epub = createEpub(50 * 1024 * 1024)
     const started = performance.now()
     const metadata = await extractPrivateBookMetadata(epub, '合成大书.epub', 'epub')
     const elapsed = performance.now() - started
@@ -113,6 +113,22 @@ test('原生 EPUB 读取器只读取目录和目标条目', async () => {
     assert.ok(elapsed < 50, `解析耗时 ${elapsed.toFixed(1)} ms`)
   } finally {
     Blob.prototype.slice = originalSlice
+    globalThis.DOMParser = previousParser
+  }
+})
+
+test('导入复用哈希阶段读取的字节，提取元数据时不再向 WebKit 请求 Blob 分片', async t => {
+  const epub = createEpub(1024)
+  const bytes = await epub.arrayBuffer()
+  const slice = t.mock.method(epub, 'slice')
+  const previousParser = globalThis.DOMParser
+  globalThis.DOMParser = DOMParser
+  try {
+    const metadata = await extractPrivateBookMetadata(epub, 'sample.epub', 'epub', bytes)
+    assert.equal(metadata.title, '合成大书')
+    assert.equal(metadata.creator, '合成作者')
+    assert.equal(slice.mock.callCount(), 0)
+  } finally {
     globalThis.DOMParser = previousParser
   }
 })

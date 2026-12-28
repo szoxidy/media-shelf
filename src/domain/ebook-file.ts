@@ -1,5 +1,7 @@
 export type EbookFormat = 'pdf' | 'epub'
 
+export type EditableBookMetadataField = 'title' | 'subtitle' | 'creator' | 'publisher' | 'year' | 'summary' | 'cover' | 'tags'
+
 export interface PrivateBookMetadata {
   title?: string
   subtitle?: string
@@ -9,6 +11,7 @@ export interface PrivateBookMetadata {
   summary?: string
   cover?: string
   tags?: string[]
+  manualFields?: EditableBookMetadataField[]
   extractedVersion?: number
 }
 

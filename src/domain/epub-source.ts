@@ -3,7 +3,12 @@ import { readerFontFamily, readerTypographyWeight } from './reader-fonts.ts'
 import type { ReaderFontKey } from './reader-fonts.ts'
 
 export const EPUB_CONTENT_SECURITY_POLICY =
-  "default-src 'none'; img-src blob: data:; style-src 'unsafe-inline' blob:; font-src blob: data:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+  "default-src 'none'; script-src 'none'; img-src blob: data:; style-src 'unsafe-inline' blob:; font-src blob: data:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+
+// 必须在任何书内标记之前生效，包括缺少 head 的章节。
+export function prependEpubPolicy(_source: string, section: { output: string }) {
+  section.output = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${EPUB_CONTENT_SECURITY_POLICY}">${section.output}`
+}
 
 export interface FlatNavItem extends NavItem {
   depth: number
@@ -160,7 +165,7 @@ export function buildEpubTypographyStyles({
         'box-sizing': 'border-box !important',
         'overflow-x': 'hidden !important',
         'line-height': `${lineHeight} !important`,
-        'padding-top': '16px !important',
+        'padding-top': '20px !important',
         'padding-bottom': '4px !important',
         'padding-left': `${safeMargin}px !important`,
         'padding-right': `${safeMargin}px !important`,
@@ -184,7 +189,6 @@ export function buildEpubTypographyStyles({
     '::-webkit-scrollbar-thumb': { background: '#858b9466', 'border-radius': '8px' },
     '::-webkit-scrollbar-track': { background: 'transparent' },
     body: bodyRules,
-    ...(scrolled ? { 'body > :last-child': { 'padding-bottom': '124px !important' } } : {}),
     [`:root body :where(p, li, dd, dt, blockquote, td, th, div, span, font, section, article, b, strong, em, i)${prose}`]: {
       'line-height': `${lineHeight} !important`,
       'font-family': `${family} !important`,
@@ -200,6 +204,7 @@ export function buildEpubTypographyStyles({
       'font-family': `${family} !important`,
       'font-weight': `${boldWeight} !important`,
       '-webkit-text-stroke': `${boldStroke} !important`,
+      'font-variant-numeric': 'lining-nums proportional-nums !important',
     },
     [`:root body :is(p, li, dd, dt, blockquote, td, th) :is(b, strong)${prose}, :root body :is(p, li, dd, dt, blockquote, td, th) :is(b, strong) *${prose}`]: {
       'font-family': `${family} !important`,
@@ -229,14 +234,14 @@ export function buildEpubTypographyStyles({
       'max-width': '100% !important',
       ...(scrolled
         ? { 'max-height': 'none !important', height: 'auto !important' }
-        : { width: 'auto !important', 'max-height': 'calc(100vh - 20px) !important', height: 'auto !important', 'margin-inline': 'auto' }),
+        : { width: 'auto !important', 'max-height': 'calc(100vh - 24px) !important', height: 'auto !important', 'margin-inline': 'auto' }),
       'object-fit': 'contain',
       '-webkit-user-drag': 'none',
       'user-select': 'none',
     },
     ':root body svg': {
       'max-width': '100% !important',
-      ...(!scrolled ? { 'max-height': 'calc(100vh - 20px) !important', 'margin-inline': 'auto' } : {}),
+      ...(!scrolled ? { 'max-height': 'calc(100vh - 24px) !important', 'margin-inline': 'auto' } : {}),
       '-webkit-user-drag': 'none',
     },
     table: { 'max-width': '100% !important' },
@@ -252,7 +257,8 @@ export function buildEpubTypographyStyles({
     ':root body a.reader-noteref::before': { content: '""', position: 'absolute', inset: '-20px -5px -4px' },
     ':root body a.reader-noteref::after': {
       content: 'attr(data-note-label)', display: 'inline-block', position: 'relative', top: `${-fontSize * .4}px`,
-      'font-family': 'Georgia, serif !important', 'font-size': `${Math.min(13, Math.max(11, fontSize * .65))}px !important`,
+      'font-family': 'ui-serif, "Times New Roman", serif !important', 'font-size': `${Math.min(13, Math.max(11, fontSize * .65))}px !important`,
+      'font-variant-numeric': 'lining-nums !important',
       'font-weight': '400 !important', 'line-height': '0 !important', 'margin-inline': '.2em', opacity: '.8', transition: 'opacity .15s',
     },
     ':root body a.reader-noteref:hover::after': { opacity: '1', 'text-decoration': 'underline', 'text-underline-offset': '3px' },

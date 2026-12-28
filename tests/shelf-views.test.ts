@@ -1,10 +1,13 @@
 import { after, before, test } from 'node:test'
+import type { TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { h } from 'vue'
+import { createRenderer, createSSRApp, h, ssrContextKey, watch } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import 'fake-indexeddb/auto'
 import { createServer } from 'vite'
 import type { ViteDevServer } from 'vite'
 import { normalizeMedia } from '../src/domain/library.ts'
@@ -19,6 +22,7 @@ before(async () => {
   cacheDir = await mkdtemp(join(tmpdir(), 'shelf-vue-test-'))
   server = await createServer({
     cacheDir,
+    resolve: { alias: { '#shelf-data': join(process.cwd(), 'data/public-catalog.json') } },
     appType: 'custom',
     server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true, include: [] },
@@ -139,8 +143,191 @@ test('顶部推荐区点两侧封面切换居中，点当前居中封面直接�
   assert.match(html, /class="[^"]*is-current[^"]*spotlight-book[^"]*"[^>]*aria-label="查看《乙书》"[^>]*aria-pressed="true"/)
   assert.match(html, /spotlight-book"[^>]*aria-label="选中《甲书》"[^>]*aria-pressed="false"/)
   assert.match(html, /spotlight-book"[^>]*aria-label="选中《丙书》"[^>]*aria-pressed="false"/)
+  assert.match(html, /spotlight-bottom[\s\S]*spotlight-dots[\s\S]*spotlight-read/)
 
   const singleHtml = await renderToString(h(ShelfSpotlight, { items: [items[0]] }))
   assert.doesNotMatch(singleHtml, /spotlight-arrow/)
   assert.doesNotMatch(singleHtml, /spotlight-dots/)
+})
+
+test('导入书的详情将编辑操作放在标题区、阅读按钮独立成行，且优先打开本机副本', async () => {
+  const { default: MediaDetail } = await server.ssrLoadModule('/src/components/MediaDetail.vue')
+  const item: MediaItem = { id: 'sample', title: '样书', kind: 'book', status: 'unmarked', tags: [], readingUrl: 'https://example.org/' }
+  const context: { teleports?: Record<string, string> } = {}
+  await renderToString(h(MediaDetail, { item, privateBook: { id: 'sample-file' } }), context)
+  const html = context.teleports?.body ?? ''
+  assert.match(html, /detail-heading[\s\S]*编辑信息[\s\S]*重新识别[\s\S]*<\/header>\s*<div class="detail-actions">[\s\S]*detail-read[\s\S]*detail-body/)
+  assert.doesNotMatch(html, /读原文/)
+})
+
+async function mountView(t: TestContext, name: 'ShelfView' | 'LibraryView', path: string) {
+  const media = Object.assign(new EventTarget(), { matches: true })
+  const matchMedia = () => media
+  let unmount = () => {}
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } })
+  Object.assign(globalThis, {
+    document: {
+      documentElement: { dataset: {}, style: {} }, body: { style: {} },
+      head: { appendChild() {} }, querySelector: () => null, createElement: () => ({}),
+    },
+    window: Object.assign(new EventTarget(), { matchMedia }), matchMedia,
+  })
+  t.after(() => {
+    unmount()
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+    for (const key of ['window', 'document', 'matchMedia']) Reflect.deleteProperty(globalThis, key)
+  })
+  const { default: view } = await server.ssrLoadModule(`/src/views/${name}.vue`)
+  const router = createRouter({ history: createMemoryHistory(), routes: [
+    { name: 'shelf', path: '/', component: {} },
+    { name: 'library', path: '/library', component: {} },
+    { name: 'reading', path: '/reading', component: {} },
+    { name: 'reader', path: '/read/:bookId', component: {} },
+  ] })
+  await router.push(path)
+  // Mount the real setup and lifecycle hooks without a browser, render snapshots with the same state.
+  const noop = () => {}
+  const node = () => ({})
+  const renderer = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  })
+  const setup = () => view.setup({}, { expose: noop })
+  let state!: ReturnType<typeof setup>
+  const app = renderer.createApp({ setup() {
+    state = setup()
+    return () => null
+  } }).provide(ssrContextKey, {}).use(router)
+  app.mount({})
+  unmount = () => app.unmount()
+  const render = () => renderToString(createSSRApp({ ...view, setup: () => state }).use(router))
+  return { state, router, render, media }
+}
+
+test('书架手势避开系统边缘和推荐区，取消、多指和竖滑不触发抽屉，工具菜单保留电子书导入', async t => {
+  const { state, render, media } = await mountView(t, 'ShelfView', '/')
+  const html = await render()
+  assert.match(html, /导入电子书/)
+  assert.doesNotMatch(html, /导入清单|导出清单|wordmark-dot/)
+  const point = (clientX: number, clientY = 0, identifier = 1) => ({ clientX, clientY, identifier })
+  const start = (x: number, selector = '') => state.onShellTouchStart({
+    target: { closest: (selectors: string) => selector && selectors.includes(selector) }, touches: [point(x)],
+  })
+  const end = (x: number, id = 1) => state.onShellTouchEnd({ touches: [], changedTouches: [point(x, 0, id)] })
+  start(12)
+  end(100)
+  start(30, '.spotlight-stage')
+  end(120)
+  start(30)
+  state.cancelDrawerSwipe()
+  end(120)
+  start(30)
+  state.onShellTouchMove({ touches: [point(32, 30)] })
+  end(120)
+  start(30)
+  state.onShellTouchMove({ touches: [point(40), point(50, 0, 2)] })
+  end(120)
+  start(30)
+  end(120, 2)
+  assert.equal(state.sidebarOpen.value, false)
+  start(36)
+  media.matches = false
+  end(120)
+  assert.equal(state.sidebarOpen.value, false)
+  media.matches = true
+  start(36)
+  end(120)
+  assert.equal(state.sidebarOpen.value, true)
+  start(200)
+  end(120)
+  assert.equal(state.sidebarOpen.value, false)
+})
+
+test('自建书目和公开书目用同一原生文件入口，单本关联一次，后续导入不误绑', { timeout: 8000 }, async t => {
+  const { saveUserEntry } = await server.ssrLoadModule('/src/storage/user-entries.ts')
+  await saveUserEntry({ id: 'user-sample', kind: 'book', title: '自建样书', status: 'unmarked', tags: [] })
+  const { state, router, render } = await mountView(t, 'LibraryView', '/library')
+  await new Promise<void>((resolve, reject) => {
+    watch(state.loaded, () => resolve(), { once: true })
+    watch(state.error, () => reject(Error(state.message.value)), { once: true })
+  })
+  const empty = await render()
+  assert.match(empty, /<input id="library-file-input" type="file" accept="\.epub,\.pdf,application\/epub\+zip,application\/pdf" multiple/)
+  assert.equal(empty.match(/for="library-file-input"/g)?.length, 2)
+  const entry = normalizeMedia(publicCatalog).find(item => item.kind === 'book')!
+  await router.push({ name: 'library', query: { entry: entry.id } })
+  assert.equal(state.pendingBook.value.title, entry.title)
+  await router.push('/library?entry=user-sample')
+  const pending = await render()
+  assert.match(pending, /尚未导入《自建样书》/)
+  assert.match(pending, /<label for="library-file-input" class="[^"]*private-association__action/)
+  const file = (name: string) => new File(['PK\x03\x04', name], name + '.epub')
+  await state.importBooks([file('first')])
+  assert.equal(router.currentRoute.value.query.entry, undefined)
+  state.editBook(state.editions.value[0])
+  assert.equal(state.editingItem.value.id, 'user-sample')
+  await state.saveBookInfo({ title: '改后自建书名', creator: '改后作者', tags: ['精读'] })
+  assert.equal(state.editions.value[0].title, '改后自建书名')
+  assert.equal(state.userEntries.value.find((e: MediaItem) => e.id === 'user-sample')?.title, '改后自建书名')
+  state.editBook(state.editions.value[0])
+  await state.saveRecord({ id: state.editingItem.value.id, status: 'current', review: '样书札记', spoiler: false })
+  assert.equal(state.editingItem.value.review, '样书札记')
+  await state.removeRecord('user-sample')
+  assert.equal(state.editingItem.value.review, undefined)
+  state.editingBookId.value = null
+  await state.importBooks([file('second')])
+  const books = state.books.value as { id: string; entryId: string | null }[]
+  assert.equal(books.filter(book => book.entryId === 'user-sample').length, 1)
+  assert.equal(books.filter(book => book.entryId === null).length, 1)
+  const opened = new Promise<void>(resolve => router.afterEach(to => { if (to.name === 'reader') resolve() }))
+  await router.push('/library?entry=user-sample')
+  await opened
+  assert.equal(router.currentRoute.value.params.bookId, books.find(book => book.entryId)?.id)
+})
+
+test('批量导入在整批结束后统一刷新一次书架，非法文件以 error 语义提示', { timeout: 8000 }, async t => {
+  const { openDatabase } = await server.ssrLoadModule('/src/storage/database.ts')
+  const db = await openDatabase()
+  const origTx = db.transaction.bind(db)
+  let getAllBooksTx = 0
+  Object.defineProperty(db, 'transaction', {
+    configurable: true,
+    value: (...args: Parameters<IDBDatabase['transaction']>) => {
+      if (args[0] === 'books' && (args[1] ?? 'readonly') === 'readonly') getAllBooksTx++
+      return origTx(...args)
+    },
+  })
+  t.after(() => Object.defineProperty(db, 'transaction', { configurable: true, value: origTx }))
+
+  const { state } = await mountView(t, 'ShelfView', '/')
+  await new Promise<void>(resolve => setTimeout(resolve, 40))
+  getAllBooksTx = 0
+  const files = ['a', 'b', 'c'].map(name => new File(['PK\x03\x04', name], `${name}.epub`))
+  await state.handleEbookDrop(files)
+  // 3 本新书：每本 1 次存在性检查 + 整批结束后 1 次 listPrivateBookMetadata（共 4 次，而非每本一次全表刷新）
+  assert.equal(getAllBooksTx, 4)
+  assert.equal(state.toastTone.value, 'success')
+  await state.handleEbookDrop([new File(['bad'], 'bad.txt')])
+  assert.equal(state.toastTone.value, 'error')
+})
+
+test('书架读取 IndexedDB 失败时以 error 语义弹出提示', { timeout: 8000 }, async t => {
+  const { openDatabase } = await server.ssrLoadModule('/src/storage/database.ts')
+  const db = await openDatabase()
+  const origTx = db.transaction.bind(db)
+  Object.defineProperty(db, 'transaction', {
+    configurable: true,
+    value: (...args: Parameters<IDBDatabase['transaction']>) => {
+      if (args[0] === 'books') throw Error('模拟书架存储读取失败')
+      return origTx(...args)
+    },
+  })
+  t.after(() => Object.defineProperty(db, 'transaction', { configurable: true, value: origTx }))
+
+  const { state } = await mountView(t, 'ShelfView', '/')
+  await new Promise<void>(resolve => setTimeout(resolve, 40))
+  assert.equal(state.toastTone.value, 'error')
+  assert.match(state.toast.value, /模拟书架存储读取失败/)
 })

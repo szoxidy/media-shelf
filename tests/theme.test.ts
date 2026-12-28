@@ -47,7 +47,7 @@ test('theme switching still updates the page after its first view is unmounted',
   assert.equal(metaNodes[0]?.content, siteConfig.themeColors.dark)
   assert.equal(body.style.backgroundColor, siteConfig.themeColors.dark)
 
-  syncBrowserThemeColor('#2a2824', '#2a2824')
+  syncBrowserThemeColor('#2a2824')
   assert.equal(metaNodes[0]?.content, '#2a2824')
   assert.equal(body.style.backgroundColor, '#2a2824')
   restoreSiteThemeColor()

@@ -12,13 +12,15 @@ const props = defineProps<{
 const emit = defineEmits<{ close: []; select: [href: string] }>()
 const tocScroll = ref<HTMLElement>()
 
-watch([() => props.open, () => props.currentChapter], async ([open]) => {
+watch(() => props.open, async open => {
   if (!open) return
   await nextTick()
-  tocScroll.value?.querySelector('[aria-current="location"]')?.scrollIntoView({
-    block: 'center',
-    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-  })
+  const container = tocScroll.value
+  const active = container?.querySelector<HTMLElement>('[aria-current="location"]')
+  if (!container || !active) return
+  // 打开目录直接落到当前章节居中，避免每次从第一章慢慢往下滚。
+  const targetTop = active.offsetTop - (container.clientHeight - active.offsetHeight) / 2
+  container.scrollTop = Math.max(0, Math.round(targetTop))
 })
 </script>
 

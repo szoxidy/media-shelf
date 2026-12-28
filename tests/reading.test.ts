@@ -14,6 +14,7 @@ import {
   summarizeReading,
 } from '../src/domain/reading.ts'
 import { ReadingSessionBuffer } from '../src/domain/reading-session.ts'
+import type { BookEdition } from '../src/domain/book-display.ts'
 import {
   adjacentPdfPage,
   comfortableTypography,
@@ -31,6 +32,7 @@ import {
   defaultSelectedDayForYear,
   monthsPerCalendarPeriod,
   normalizeSelectedDay,
+  rankRecentBooks,
   readingHeatLevel,
   shiftCalendarDay,
 } from '../src/domain/reading-calendar.ts'
@@ -45,7 +47,7 @@ test('阅读统计按原文件和日期累计，文件移出后历史仍计入�
   assert.equal(summary.milliseconds, 40_000)
   assert.equal(summary.chars, 0)
   assert.deepEqual(summary.byDay.get('2026-11-17'), { milliseconds: 17_000, chars: 0, records: records.slice(1) })
-  assert.deepEqual(summary.byBook.get('old-file'), { milliseconds: 35_000, chars: 0, lastRead: 45 })
+  assert.deepEqual(summary.byBook.get('old-file'), { milliseconds: 35_000, chars: 0, lastRead: 45, lastReadDay: '2026-11-17' })
   assert.equal(summary.byBook.size, 2)
 })
 
@@ -71,7 +73,9 @@ test('spreads respect available reading width, explicit preference and scrolling
   assert.equal(usesDoublePage('auto', 1440, 'paginated'), true)
   assert.equal(usesDoublePage('auto', 820, 'paginated'), true)
   assert.equal(usesDoublePage('auto', 759, 'paginated'), false)
+  assert.equal(usesDoublePage('auto', 667, 'paginated'), false)
   assert.equal(usesDoublePage('double', 820, 'paginated'), true)
+  assert.equal(usesDoublePage('double', 667, 'paginated'), true)
   assert.equal(usesDoublePage('double', 390, 'paginated'), false)
   assert.equal(usesDoublePage('single', 1600, 'paginated'), false)
   assert.equal(usesDoublePage('double', 1440, 'scrolled-doc'), false)
@@ -196,11 +200,22 @@ test('移动端触摸手势区分左右滑动翻页、边区点按翻页与中�
   assert.equal(classifyReaderTouch({ startX: 50, startY: 400, endX: 50, endY: 400, durationMs: 90, viewportWidth: 390, tapX: 50, flow: 'scrolled-doc' }), 'toggle-chrome')
 })
 
-test('移动端默认阅读热力图仅展示锚定日期所在的最近三个月', () => {
+test('移动端默认阅读热力图仅展示锚定日期所在的最近三个月（支持跨年回望与跨年点选）', () => {
   const dec = buildRecentReadingCalendarPeriod(2026, '2026-12-25', new Map(), '2026-12-25')
   assert.deepEqual(dec.months.map(item => item.label), ['10月', '11月', '12月'])
   const feb = buildRecentReadingCalendarPeriod(2026, '2026-02-10', new Map(), '2026-02-10')
-  assert.deepEqual(feb.months.map(item => item.label), ['1月', '2月', '3月'])
+  assert.deepEqual(feb.months.map(item => item.label), ['12月', '1月', '2月'])
+  const jan = buildRecentReadingCalendarPeriod(2027, '2027-01-15', new Map(), '2027-01-15')
+  assert.deepEqual(jan.months.map(item => item.label), ['11月', '12月', '1月'])
+  // 今天是 2027-01-15 时点击跨年格子 2026-12-30，绝不能跳到未来的 2027-10~12
+  const crossYearClick = buildRecentReadingCalendarPeriod(2027, '2026-12-30', new Map(), '2027-01-15')
+  assert.deepEqual(crossYearClick.months.map(item => item.label), ['10月', '11月', '12月'])
+  const realCells = crossYearClick.cells.filter(cell => !cell.empty)
+  assert.ok(realCells.every(cell => cell.day.startsWith('2026-') && !cell.future))
+  assert.ok(realCells.some(cell => cell.day === '2026-12-30'))
+  assert.equal(shiftCalendarDay('2027-01-03', -7, 2027, '2027-01-15', true), '2026-12-27')
+  assert.equal(shiftCalendarDay('2026-12-27', 7, 2027, '2027-01-15', true), '2027-01-03')
+  assert.equal(shiftCalendarDay('2027-01-15', 1, 2027, '2027-01-15', true), null)
   const may = buildRecentReadingCalendarPeriod(2026, '2026-05-15', new Map(), '2026-05-15')
   assert.deepEqual(may.months.map(item => item.label), ['3月', '4月', '5月'])
 })
@@ -221,6 +236,54 @@ test('阅读档案真实统计准确计算连续天数、本月时长、日均�
   assert.equal(formatLastReadDay(records[4].updatedAt, '2026-12-27'), '今天')
   assert.equal(formatLastReadDay(records[3].updatedAt, '2026-12-27'), '昨天')
   assert.equal(formatLastReadDay(records[0].updatedAt, '2026-12-27'), '11/28')
+})
+
+test('跨年连续阅读按有时长的本地日期去重，保留昨天的连续天数，排除未来记录', () => {
+  const records = [
+    { id: '1', day: '2027-01-01', bookId: 'a', milliseconds: 60_000, updatedAt: 2 },
+    { id: '2', day: '2026-12-31', bookId: 'a', milliseconds: 30_000, updatedAt: 1 },
+    { id: '3', day: '2027-01-01', bookId: 'b', milliseconds: 90_000, updatedAt: 3 },
+    { id: '4', day: '2027-01-02', bookId: 'c', milliseconds: 0, chars: 10, updatedAt: 4 },
+    { id: '5', day: '2027-01-04', bookId: 'a', milliseconds: 60_000, updatedAt: 5 },
+  ]
+  const insights = computeReadingInsights(records, '2027-01-02')
+  assert.equal(insights.currentStreak, 2)
+  assert.equal(insights.longestStreak, 2)
+  assert.equal(insights.monthActiveDays, 1)
+  assert.equal(insights.monthMilliseconds, 150_000)
+  assert.equal(insights.averageDailyMilliseconds, 90_000)
+  assert.equal(insights.summary.byDay.size, 2)
+  assert.equal(insights.summary.byBook.size, 2)
+  assert.equal(insights.totalChars, 10)
+  assert.equal(insights.peakSlot, null)
+  assert.equal(computeReadingInsights(records, '2027-01-03').currentStreak, 0)
+  assert.equal(computeReadingInsights([], '2027-01-01').averageDailyMilliseconds, 0)
+})
+
+test('最近翻阅按文件累计，跨午夜采用阅读日期，移除的文件保留历史但不占续读名额', () => {
+  const midnight = new Date(2027, 0, 1).getTime()
+  const summary = summarizeReading([
+    { id: '1', day: '2026-12-31', bookId: 'a', milliseconds: 40_000, updatedAt: midnight },
+    { id: '2', day: '2026-12-30', bookId: 'a', milliseconds: 20_000, updatedAt: midnight - 86_400_000 },
+    { id: '3', day: '2027-01-01', bookId: 'b', milliseconds: 10_000, updatedAt: midnight + 10_000 },
+    { id: '4', day: '2027-01-01', bookId: 'trash', milliseconds: 30_000, updatedAt: midnight + 40_000 },
+    { id: '5', day: '2027-01-01', bookId: 'removed', milliseconds: 30_000, updatedAt: midnight + 70_000 },
+    { id: '6', day: '2027-01-01', bookId: 'a', milliseconds: 0, chars: 3, updatedAt: midnight + 80_000 },
+  ])
+  const editions = new Map<string, BookEdition>()
+  for (const id of ['a', 'b', 'trash']) {
+    editions.set(id, {
+      title: id,
+      book: { id, filename: id, format: 'epub', size: 0, blob: new Blob(), addedAt: '', entryId: null, trashed: id === 'trash' },
+    })
+  }
+  const recent = rankRecentBooks(summary, editions, 2)
+  assert.equal(summary.milliseconds, 130_000)
+  assert.deepEqual(recent.map(entry => [entry.book.id, entry.time, entry.lastReadDay]), [
+    ['b', 10_000, '2027-01-01'],
+    ['a', 60_000, '2026-12-31'],
+  ])
+  assert.equal(formatLastReadDay(recent[1].lastReadDay, '2027-01-01'), '昨天')
 })
 
 test('字数统计、时段切分、近 7 天趋势与单书占比计算准确', () => {

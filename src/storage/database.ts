@@ -30,9 +30,20 @@ export function openDatabase(): Promise<IDBDatabase> {
           if (!cursor) return
           const value = cursor.value as Record<string, unknown>
           if (value.blob instanceof Blob) {
-            files?.put({ id: value.id, blob: value.blob })
-            delete value.blob
-            cursor.update(value)
+            const putRequest = files?.put({ id: value.id, blob: value.blob })
+            if (putRequest) {
+              putRequest.onsuccess = () => {
+                delete value.blob
+                cursor.update(value)
+                cursor.continue()
+              }
+              putRequest.onerror = errorEvent => {
+                // Retain the legacy blob on books so the upgrade succeeds and reads can still recover it.
+                errorEvent.preventDefault()
+                cursor.continue()
+              }
+              return
+            }
           }
           cursor.continue()
         }

@@ -38,7 +38,10 @@ export interface ReaderTouchSample {
 
 export type ReaderTouchAction = 'next' | 'prev' | 'toggle-chrome' | null
 
-/** Classify reader touch gestures using screen coordinates so iframe scrolling cannot skew swipe deltas. */
+export function viewportTouchPoint(touch: Pick<Touch, 'clientX' | 'clientY'>, frame?: Pick<DOMRect, 'left' | 'top'>) {
+  return { x: touch.clientX + (frame?.left ?? 0), y: touch.clientY + (frame?.top ?? 0) }
+}
+
 export function classifyReaderTouch(sample: ReaderTouchSample): ReaderTouchAction {
   const dx = sample.endX - sample.startX
   const dy = sample.endY - sample.startY

@@ -14,7 +14,10 @@ watch(() => route.path, async () => {
   if (!mounted) { mounted = true; return }
   await nextTick()
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  stage.value?.animate([{ opacity: 0.72 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' })
+  stage.value?.firstElementChild?.animate([
+    { opacity: .78, transform: 'translateY(3px)' },
+    { opacity: 1, transform: 'none' },
+  ], { duration: 150, easing: 'ease-out' })
 }, { immediate: true })
 </script>
 

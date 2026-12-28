@@ -1,6 +1,6 @@
 import type { MediaItem } from './library.ts'
 import type { PrivateBook } from './ebook-file.ts'
-import { privateBookEntryId } from './library.ts'
+import { applyPrivateBookMetadata, privateBookEntryId } from './library.ts'
 
 export const normalizeBookText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 
@@ -13,9 +13,11 @@ export interface BookEdition {
 
 const shortSubtitle = (item: MediaItem) => item.subtitle?.replace(/ 语言版 · Release .+$/, '').trim()
 
-export function createBookCatalog(items: MediaItem[]) {
+export function createBookCatalog(items: MediaItem[], userEntries: MediaItem[] = []) {
   const books = items.filter(item => item.kind === 'book')
-  const byId = new Map(books.map(item => [item.id, item]))
+  const userBooks = userEntries.filter(item => item.kind === 'book')
+  const userEntryIds = new Set(userBooks.map(item => item.id))
+  const byId = new Map<string, MediaItem>([...books, ...userBooks].map(item => [item.id, item]))
   const byTitle = new Map<string, MediaItem[]>()
   const names = books.map(item => {
     const group = byTitle.get(item.title)
@@ -53,17 +55,11 @@ export function createBookCatalog(items: MediaItem[]) {
     const metadata = book.metadata
     const fallbackTitle = metadata?.title || sharedTitle || book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim()
     const displayItem = metadata
-      ? {
-          ...(item || { id: privateBookEntryId(book.id), kind: 'book' as const, status: 'unmarked' as const, tags: [] }),
-          title: metadata.title || item?.title || fallbackTitle,
-          subtitle: metadata.subtitle || item?.subtitle,
-          creator: metadata.creator || item?.creator,
-          publisher: metadata.publisher || item?.publisher,
-          year: metadata.year || item?.year,
-          summary: metadata.summary || item?.summary,
-          cover: metadata.cover || item?.cover,
-          tags: metadata.tags || item?.tags || [],
-        } satisfies MediaItem
+      ? applyPrivateBookMetadata(
+          item || { id: privateBookEntryId(book.id), kind: 'book', status: 'unmarked', title: fallbackTitle, tags: [] },
+          metadata,
+          Boolean(item && userEntryIds.has(item.id)),
+        )
       : item
     return {
       book, item: displayItem,

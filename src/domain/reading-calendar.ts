@@ -20,6 +20,7 @@ export interface ReadingCalendarPeriod {
 export interface RankedReadingBook extends BookEdition {
   time: number
   lastRead: number
+  lastReadDay: string
 }
 
 const DAY_MILLISECONDS = 86_400_000
@@ -45,11 +46,18 @@ export function normalizeSelectedDay(value: string, year: number, today: string)
   return value >= min && value <= max ? value : defaultSelectedDayForYear(year, today)
 }
 
-export function shiftCalendarDay(day: string, offsetDays: number, year: number, today: string): string | null {
+export function shiftCalendarDay(
+  day: string,
+  offsetDays: number,
+  year: number,
+  today: string,
+  allowCrossYear = false,
+): string | null {
   const date = new Date(`${day}T12:00:00`)
   date.setDate(date.getDate() + offsetDays)
   const next = localDay(date.getTime())
-  if (!next.startsWith(String(year)) || next > today) return null
+  if (next > today) return null
+  if (!allowCrossYear && !next.startsWith(String(year))) return null
   return next
 }
 
@@ -66,8 +74,9 @@ function buildCalendarPeriod(
   const count = Math.round((end.getTime() - start.getTime()) / DAY_MILLISECONDS)
   const weeks = Math.ceil((offset + count) / 7)
   const months = Array.from({ length: monthCount }, (_, index) => {
-    const elapsed = Math.round((new Date(year, startMonth + index, 1).getTime() - start.getTime()) / DAY_MILLISECONDS)
-    return { label: `${startMonth + index + 1}月`, column: Math.floor((offset + elapsed) / 7) + 1 }
+    const monthStart = new Date(year, startMonth + index, 1)
+    const elapsed = Math.round((monthStart.getTime() - start.getTime()) / DAY_MILLISECONDS)
+    return { label: `${monthStart.getMonth() + 1}月`, column: Math.floor((offset + elapsed) / 7) + 1 }
   })
   const cells: ReadingHeatmapCell[] = Array.from({ length: weeks * 7 }, (_, index) => {
     const date = new Date(year, startMonth, index - offset + 1)
@@ -95,11 +104,12 @@ export function buildRecentReadingCalendarPeriod(
   today: string,
   monthCount = 3,
 ): ReadingCalendarPeriod {
-  const anchorMonth = anchorDay.startsWith(`${year}-`)
-    ? Math.max(0, Math.min(11, Number(anchorDay.slice(5, 7)) - 1))
-    : 11
-  const startMonth = Math.max(0, Math.min(12 - monthCount, anchorMonth - (monthCount - 1)))
-  return buildCalendarPeriod(year, startMonth, monthCount, byDay, today)
+  const effectiveDay = /^\d{4}-\d{2}-\d{2}$/.test(anchorDay) && anchorDay <= today
+    ? anchorDay
+    : defaultSelectedDayForYear(year, today)
+  const anchorYear = Number(effectiveDay.slice(0, 4))
+  const anchorMonth = Math.max(0, Math.min(11, Number(effectiveDay.slice(5, 7)) - 1))
+  return buildCalendarPeriod(anchorYear, anchorMonth - (monthCount - 1), monthCount, byDay, today)
 }
 
 export function rankRecentBooks(
@@ -110,8 +120,12 @@ export function rankRecentBooks(
   return [...summary.byBook]
     .flatMap(([id, stats]) => {
       const edition = editions.get(id)
-      return edition && stats.milliseconds > 0 ? [{ ...edition, time: stats.milliseconds, lastRead: stats.lastRead }] : []
+      if (!edition || edition.book.trashed) return []
+      return [{ ...edition, time: stats.milliseconds, lastRead: stats.lastRead, lastReadDay: stats.lastReadDay }]
     })
-    .sort((first, second) => second.lastRead - first.lastRead || first.book.id.localeCompare(second.book.id))
+    .sort((first, second) =>
+      second.lastReadDay.localeCompare(first.lastReadDay)
+      || second.lastRead - first.lastRead
+      || first.book.id.localeCompare(second.book.id))
     .slice(0, limit)
 }

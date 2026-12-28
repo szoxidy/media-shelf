@@ -2,19 +2,22 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 import { bookCatalog, exampleItems, publicItems } from '../catalog.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
-import { createUserEntry, mergeShelfCollection, parseImportedCollection, safeCoverUrl } from '../domain/library.ts'
+import { createUserEntry, mergeShelfCollection, safeCoverUrl } from '../domain/library.ts'
 import type { MediaItem, PersonalRecord, UserEntryDraft } from '../domain/library.ts'
 import { deletePersonalRecord, listPersonalRecords, savePersonalRecord } from '../storage/personal-records.ts'
-import { backfillPrivateBookMetadata, listPrivateBookMetadata, reextractPrivateBookMetadata, updatePrivateBookMetadata } from '../storage/private-books.ts'
-import { deleteUserEntry, listUserEntries, saveUserEntries, saveUserEntry } from '../storage/user-entries.ts'
-import { downloadBlob } from '../infrastructure/download.ts'
+import { backfillPrivateBookMetadata, importPrivateBooks, listPrivateBookMetadata, reextractPrivateBookMetadata, updatePrivateBookMetadata } from '../storage/private-books.ts'
+import { deleteUserEntry, listUserEntries, saveUserEntry } from '../storage/user-entries.ts'
+import type { ToastTone } from './useToast.ts'
 
-export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) => void) {
+export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string, tone?: ToastTone) => void) {
+  const loaded = ref(false)
   const records = ref<Record<string, PersonalRecord>>({})
   const demoRecords = ref<Record<string, PersonalRecord>>({})
   const userEntries = ref<MediaItem[]>([])
   const privateBooks = shallowRef<PrivateBook[]>([])
   const saveError = ref('')
+  const importing = ref(false)
+  const importStatus = ref('')
   let active = true
 
   const merged = computed(() =>
@@ -23,7 +26,7 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
       userEntries.value,
       privateBooks.value,
       records.value,
-      book => bookCatalog.describe(book as PrivateBook).title,
+      book => bookCatalog.describe(book as PrivateBook),
     ),
   )
 
@@ -38,7 +41,6 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
   })
 
   const userEntryIds = computed(() => (demo.value ? new Set<string>() : merged.value.userEntryIds))
-  const hiddenStarterKinds = computed(() => (demo.value ? new Set() : merged.value.hiddenStarterKinds))
   const catalogIds = new Set(publicItems.map(item => item.id))
 
   const archivedRecords = computed(() => {
@@ -60,12 +62,10 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
   }
 
   async function refreshPrivateBooks() {
-    try {
-      const books = await listPrivateBookMetadata()
-      if (active) privateBooks.value = books
-    } catch {
-      // Keep existing list if storage is transiently unavailable.
-    }
+    const books = await listPrivateBookMetadata()
+    if (!active) return
+    privateBooks.value = books
+    loaded.value = true
   }
 
   function privateBookFor(itemId: string) {
@@ -73,10 +73,12 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     return id ? privateBooks.value.find(book => book.id === id) : undefined
   }
 
-  async function updateItemInfo(id: string, patch: Partial<MediaItem>) {
+  async function updateItemInfo(id: string, patch: Partial<MediaItem>, explicitBookId?: string) {
     saveError.value = ''
     if (patch.cover && !safeCoverUrl(patch.cover)) throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
-    const privateId = privateBookIdFor(id)
+    const privateId = explicitBookId ?? privateBookIdFor(id)
+    const entry = userEntries.value.find(value => value.id === id)
+    if (!privateId && !entry) throw Error('这条作品已不在本机书架，请刷新后重试。')
     if (privateId) {
       await updatePrivateBookMetadata(privateId, {
         title: patch.title,
@@ -89,17 +91,63 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
         tags: patch.tags,
       })
       await refreshPrivateBooks()
-      onNotice('已更新作品信息')
-      return
     }
-    const entry = userEntries.value.find(value => value.id === id)
-    if (!entry) throw Error('这条作品已不在本机书架，请刷新后重试。')
-    const updated = { ...entry, ...patch, title: patch.title?.trim() || entry.title, tags: patch.tags || entry.tags }
-    await saveUserEntry(updated)
-    if (active) {
-      userEntries.value = userEntries.value.map(value => value.id === id ? updated : value)
-      onNotice('已更新作品信息')
+    if (entry) {
+      const updated = { ...entry, ...patch, title: patch.title?.trim() || entry.title, tags: patch.tags || entry.tags }
+      await saveUserEntry(updated)
+      if (active) userEntries.value = userEntries.value.map(value => value.id === id ? updated : value)
     }
+    if (active) onNotice('已更新作品信息')
+  }
+
+  async function importEbooks(files: File[], options?: { entryId?: string; rejected?: File[] }) {
+    const rejected = options?.rejected ?? []
+    const errors: string[] = rejected.length
+      ? [`不支持 ${rejected.map(file => file.name).join('、')}（仅支持 EPUB / PDF）`]
+      : []
+    if (!files.length) {
+      if (errors.length) onNotice(errors[0], 'error')
+      return { imported: 0, errors }
+    }
+    if (importing.value) return { imported: 0, errors: [] }
+    importing.value = true
+    importStatus.value = `正在导入 0 / ${files.length}`
+    let imported = 0
+    let duplicates = 0
+    let repaired = 0
+    try {
+      await importPrivateBooks(files, options?.entryId, progress => {
+        importStatus.value = `正在导入 ${progress.completed} / ${progress.total}`
+        if (progress.result) {
+          imported++
+          duplicates += Number(progress.result.duplicate)
+          repaired += Number(progress.result.repaired)
+        } else {
+          errors.push(`${progress.file.name}：${progress.error instanceof Error ? progress.error.message : '导入失败'}`)
+        }
+      })
+      if (imported > 0) {
+        try { await refreshPrivateBooks() }
+        catch (cause) { errors.push(cause instanceof Error ? cause.message : '无法刷新本机书架') }
+      }
+    } catch (cause) {
+      errors.push(cause instanceof Error ? cause.message : '批量导入失败')
+    } finally {
+      importing.value = false
+      importStatus.value = ''
+    }
+    const parts: string[] = []
+    if (imported > 0) {
+      const extras = [
+        duplicates ? `${duplicates} 本已在书架` : '',
+        repaired ? `${repaired} 本已补回原件` : '',
+      ].filter(Boolean).join('，')
+      parts.push(`已导入 ${imported} 本电子书${extras ? `（${extras}）` : ''}`)
+    }
+    if (errors.length) parts.push(errors.join('；'))
+    const tone: ToastTone = errors.length ? (imported > 0 ? 'warning' : 'error') : 'success'
+    if (parts.length) onNotice(parts.join('。'), tone)
+    return { imported, errors }
   }
 
   async function reextractBook(id: string) {
@@ -154,17 +202,6 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     return created
   }
 
-  async function importEntries(raw: unknown) {
-    saveError.value = ''
-    const taken = new Set<string>([...catalogIds, ...userEntries.value.map(item => item.id)])
-    const parsed = parseImportedCollection(raw, taken)
-    await saveUserEntries(parsed)
-    if (!active) return parsed.length
-    userEntries.value = [...parsed, ...userEntries.value]
-    onNotice(`已导入 ${parsed.length} 条记录`)
-    return parsed.length
-  }
-
   async function removeEntry(id: string) {
     saveError.value = ''
     try {
@@ -181,32 +218,38 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
     }
   }
 
-  function exportCollection() {
-    const data = archivedRecords.value.length
-      ? { items: items.value, archivedRecords: archivedRecords.value }
-      : { items: items.value }
-    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), demo.value ? 'shelf-examples.json' : 'shelf-collection.json')
-  }
-
   onMounted(async () => {
-    try {
-      const [loadedRecords, loadedEntries, loadedBooks] = await Promise.all([
-        listPersonalRecords(),
-        listUserEntries(),
-        listPrivateBookMetadata(),
-      ])
-      if (!active) return
+    const [recordsResult, entriesResult, booksResult] = await Promise.allSettled([
+      listPersonalRecords(),
+      listUserEntries(),
+      listPrivateBookMetadata(),
+    ])
+    if (!active) return
+    const errors: string[] = []
+    if (recordsResult.status === 'fulfilled') {
+      const loadedRecords = recordsResult.value
       const historicalExamples = loadedRecords.filter(record => record.id.startsWith('example-'))
       demoRecords.value = { ...Object.fromEntries(historicalExamples.map(record => [record.id, record])), ...demoRecords.value }
       records.value = Object.fromEntries(loadedRecords.filter(record => !record.id.startsWith('example-')).map(record => [record.id, record]))
-      userEntries.value = loadedEntries
-      privateBooks.value = loadedBooks
-      void backfillPrivateBookMetadata(loadedBooks, updated => {
+    } else {
+      errors.push(recordsResult.reason instanceof Error ? recordsResult.reason.message : '个人记录读取失败')
+    }
+    if (entriesResult.status === 'fulfilled') {
+      userEntries.value = entriesResult.value
+    } else {
+      errors.push(entriesResult.reason instanceof Error ? entriesResult.reason.message : '自建书目读取失败')
+    }
+    if (booksResult.status === 'fulfilled') {
+      privateBooks.value = booksResult.value
+      void backfillPrivateBookMetadata(booksResult.value, updated => {
+        if (!active) return
         privateBooks.value = privateBooks.value.map(book => book.id === updated.id ? updated : book)
       })
-    } catch {
-      if (active) onNotice('本机存储暂时不可用')
+    } else {
+      errors.push(booksResult.reason instanceof Error ? booksResult.reason.message : '本机电子书读取失败')
     }
+    loaded.value = true
+    if (errors.length) onNotice(errors[0], 'error')
   })
 
   onBeforeUnmount(() => {
@@ -214,21 +257,24 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string) 
   })
 
   return {
+    loaded,
+    privateBooks,
+    userEntries,
     items,
     records,
     archivedRecords,
     userEntryIds,
-    hiddenStarterKinds,
     privateBookIdFor,
     privateBookFor,
     saveError,
-    exportCollection,
+    importing,
+    importStatus,
     saveRecord,
     removeRecord,
     addEntry,
-    importEntries,
     removeEntry,
     refreshPrivateBooks,
+    importEbooks,
     clearSaveError,
     updateItemInfo,
     reextractBook,

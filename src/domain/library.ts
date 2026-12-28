@@ -113,7 +113,7 @@ export function mergeShelfCollection(
   userEntries: MediaItem[],
   privateBooks: PrivateBookSummary[],
   records: Record<string, PersonalRecord>,
-  resolveTitle?: (book: PrivateBookSummary) => string,
+  describeBook?: (book: PrivateBookSummary) => { item?: MediaItem; title: string },
 ): MergedShelf {
   const activePrivateBooks = privateBooks.filter(book => !book.trashed)
   const hiddenStarterKinds = new Set<MediaKind>()
@@ -121,6 +121,7 @@ export function mergeShelfCollection(
   if (activePrivateBooks.length > 0) hiddenStarterKinds.add('book')
 
   const userEntryIds = new Set(userEntries.map(entry => entry.id))
+  const baseBooksById = new Map(baseItems.filter(item => item.kind === 'book').map(item => [item.id, item]))
   const privateBookFiles = new Map<string, string>()
   const privateBookItems: MediaItem[] = []
   const linkedMetadata = new Map<string, PrivateBookMetadata>()
@@ -133,40 +134,65 @@ export function mergeShelfCollection(
     const id = privateBookEntryId(book.id)
     if (privateBookFiles.has(id)) continue
     privateBookFiles.set(id, book.id)
+    const described = describeBook?.(book)
+    const matchedBase = !described && book.entryId ? baseBooksById.get(book.entryId) : undefined
+    const resolved = described?.item ?? (matchedBase
+      ? (book.metadata ? applyPrivateBookMetadata(matchedBase, book.metadata, false) : matchedBase)
+      : undefined)
     const fallbackTitle = book.metadata?.title || book.filename.replace(/\.(epub|pdf)$/i, '').split(/[（(]/)[0].trim() || book.filename
+    const isCatalogMatched = Boolean(resolved && resolved.id !== id)
     privateBookItems.push({
       id,
       kind: 'book',
       status: 'unmarked',
-      title: book.metadata?.title || (resolveTitle ? resolveTitle(book) : fallbackTitle),
-      subtitle: book.metadata?.subtitle || `${book.format.toUpperCase()} · 本机电子书`,
-      creator: book.metadata?.creator,
-      publisher: book.metadata?.publisher,
-      year: book.metadata?.year,
-      cover: book.metadata?.cover,
-      summary: book.metadata?.summary,
-      tags: book.metadata?.tags || [],
+      title: resolved?.title || described?.title || fallbackTitle,
+      subtitle: resolved
+        ? (resolved.subtitle || (isCatalogMatched ? undefined : `${book.format.toUpperCase()} · 本机电子书`))
+        : (book.metadata?.subtitle || `${book.format.toUpperCase()} · 本机电子书`),
+      creator: resolved ? resolved.creator : book.metadata?.creator,
+      publisher: resolved ? resolved.publisher : book.metadata?.publisher,
+      year: resolved ? resolved.year : book.metadata?.year,
+      cover: resolved ? resolved.cover : book.metadata?.cover,
+      summary: resolved ? resolved.summary : book.metadata?.summary,
+      tags: resolved ? resolved.tags : (book.metadata?.tags || []),
     })
   }
 
   const visibleBase = baseItems.filter(item => !(isStarterItem(item) && hiddenStarterKinds.has(item.kind)))
   const items = [...userEntries, ...privateBookItems, ...visibleBase].map(item => {
     const metadata = linkedMetadata.get(item.id)
-    const enriched = metadata ? {
-      ...item,
-      title: metadata.title || item.title,
-      subtitle: metadata.subtitle || item.subtitle,
-      creator: metadata.creator || item.creator,
-      publisher: metadata.publisher || item.publisher,
-      year: metadata.year || item.year,
-      cover: metadata.cover || item.cover,
-      summary: metadata.summary || item.summary,
-      tags: metadata.tags || item.tags,
-    } : item
+    const enriched = metadata ? applyPrivateBookMetadata(item, metadata, userEntryIds.has(item.id)) : item
     const record = records[item.id]
     return record ? { ...enriched, ...record } : enriched
   })
   return { items, hiddenStarterKinds, userEntryIds, privateBookFiles }
+}
+
+/**
+ * 合并既有书目与电子书元数据：
+ * - 自建书目（preferItem=true）：自建资料始终优先，电子书元数据只补空字段；
+ * - 公开书目（preferItem=false）：仅用户明确手动编辑过的字段覆盖，自动识别与未知来源的历史字段只补空。
+ */
+export function applyPrivateBookMetadata(item: MediaItem, metadata: PrivateBookMetadata, preferItem = false): MediaItem {
+  const manual = preferItem || !Array.isArray(metadata.manualFields)
+    ? undefined
+    : new Set(metadata.manualFields)
+  const pick = <K extends 'title' | 'subtitle' | 'creator' | 'publisher' | 'year' | 'summary' | 'cover'>(field: K) =>
+    manual?.has(field) && metadata[field] ? metadata[field] : (item[field] || metadata[field])
+  const tags = manual?.has('tags') && metadata.tags
+    ? metadata.tags
+    : (item.tags.length ? item.tags : (metadata.tags || []))
+  return {
+    ...item,
+    title: pick('title') || item.title,
+    subtitle: pick('subtitle'),
+    creator: pick('creator'),
+    publisher: pick('publisher'),
+    year: pick('year'),
+    summary: pick('summary'),
+    cover: pick('cover'),
+    tags,
+  }
 }
 
 function makeUserId(seed: string, taken: Set<string>) {
@@ -213,56 +239,4 @@ export function createUserEntry(draft: UserEntryDraft, takenIds = new Set<string
     sourceUrl,
     tags: (draft.tags || []).map(tag => tag.trim()).filter(Boolean),
   }
-}
-
-export function parseImportedCollection(raw: unknown, existingIds: Iterable<string> = []): MediaItem[] {
-  const list = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && 'items' in raw && Array.isArray((raw as { items: unknown }).items)
-      ? (raw as { items: unknown[] }).items
-      : null
-  if (!list || !list.length) throw Error('清单为空或格式不正确，请导入包含书影音数组或 items 字段的 JSON。')
-
-  const taken = new Set(existingIds)
-  const results: MediaItem[] = []
-  for (const [index, entry] of list.entries()) {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Error(`第 ${index + 1} 条记录格式无效。`)
-    const obj = entry as Record<string, unknown>
-    if (!isMediaKind(obj.kind)) throw Error(`第 ${index + 1} 条缺少有效分类（book / movie / tv）。`)
-    if (typeof obj.title !== 'string' || !obj.title.trim()) throw Error(`第 ${index + 1} 条缺少名称。`)
-    const status = isShelfStatus(obj.status) ? obj.status : 'unmarked'
-    const rawId = typeof obj.id === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(obj.id) ? obj.id : ''
-    const id = rawId && !rawId.startsWith('public-') && !rawId.startsWith('example-') && !taken.has(rawId)
-      ? (taken.add(rawId), rawId)
-      : makeUserId(obj.kind, taken)
-    const cover = typeof obj.cover === 'string' && obj.cover.trim() ? obj.cover.trim() : undefined
-    if (cover && !safeCoverUrl(cover)) throw Error(`第 ${index + 1} 条封面地址无效。`)
-    const sourceUrl = typeof obj.sourceUrl === 'string' && obj.sourceUrl.trim() ? safePublicUrl(obj.sourceUrl.trim()) : undefined
-    const readingUrl = typeof obj.readingUrl === 'string' && obj.readingUrl.trim() ? safePublicUrl(obj.readingUrl.trim()) : undefined
-    const reviewUrl = typeof obj.reviewUrl === 'string' && obj.reviewUrl.trim() ? safePublicUrl(obj.reviewUrl.trim()) : undefined
-    const score = isScore(obj.score) ? obj.score : undefined
-    const date = typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date) ? obj.date : undefined
-    const tags = Array.isArray(obj.tags) ? obj.tags.filter((t): t is string => typeof t === 'string' && !!t.trim()).map(t => t.trim()) : []
-    results.push({
-      id,
-      kind: obj.kind,
-      status,
-      title: obj.title.trim(),
-      subtitle: typeof obj.subtitle === 'string' && obj.subtitle.trim() ? obj.subtitle.trim() : undefined,
-      creator: typeof obj.creator === 'string' && obj.creator.trim() ? obj.creator.trim() : undefined,
-      publisher: typeof obj.publisher === 'string' && obj.publisher.trim() ? obj.publisher.trim() : undefined,
-      year: typeof obj.year === 'string' && obj.year.trim() ? obj.year.trim() : undefined,
-      cover,
-      summary: typeof obj.summary === 'string' && obj.summary.trim() ? obj.summary.trim() : undefined,
-      review: typeof obj.review === 'string' && obj.review.trim() ? obj.review.trim() : undefined,
-      date,
-      score,
-      tags,
-      sourceUrl,
-      readingUrl,
-      reviewUrl,
-      spoiler: typeof obj.spoiler === 'boolean' ? obj.spoiler : undefined,
-    })
-  }
-  return results
 }

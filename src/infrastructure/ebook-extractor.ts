@@ -1,4 +1,4 @@
-import { cleanEbookFilename, cleanDescription, mergeEbookMetadata, normalizeCreator, normalizeYear, ebookMetadataVersion } from '../domain/ebook-metadata.ts'
+import { cleanDescription, mergeEbookMetadata, normalizeYear, ebookMetadataVersion } from '../domain/ebook-metadata.ts'
 import type { EbookFormat, PrivateBookMetadata } from '../domain/ebook-file.ts'
 
 type ZipEntry = {
@@ -15,6 +15,8 @@ const ZIP64_LOCATOR = 0x07064b50
 const ZIP64_EOCD = 0x06064b50
 const ZIP_CENTRAL = 0x02014b50
 const ZIP_LOCAL = 0x04034b50
+const MAX_METADATA_XML_BYTES = 8 * 1024 * 1024
+const MAX_COVER_IMAGE_BYTES = 16 * 1024 * 1024
 
 function normalizePath(value: string) {
   const parts: string[] = []
@@ -63,9 +65,9 @@ function zip64Values(extra: Uint8Array, compressedSize: number, size: number, of
   let offset = 0
   while (offset + 4 <= extra.length) {
     const view = new DataView(extra.buffer, extra.byteOffset + offset)
-    const size = view.getUint16(2, true)
+    const extraSize = view.getUint16(2, true)
     if (view.getUint16(0, true) === 0x0001) {
-      const data = extra.subarray(offset + 4, offset + 4 + size)
+      const data = extra.subarray(offset + 4, offset + 4 + extraSize)
       const dataView = new DataView(data.buffer, data.byteOffset, data.byteLength)
       let cursor = 0
       const read = (needed: boolean) => {
@@ -74,25 +76,30 @@ function zip64Values(extra: Uint8Array, compressedSize: number, size: number, of
         cursor += 8
         return value
       }
+      const nextSize = read(size === 0xffffffff) ?? size
+      const nextCompressed = read(compressedSize === 0xffffffff) ?? compressedSize
+      const nextOffset = read(offsetValue === 0xffffffff) ?? offsetValue
       return {
-        compressedSize: read(compressedSize === 0xffffffff) ?? compressedSize,
-        size: read(size === 0xffffffff) ?? size,
-        offset: read(offsetValue === 0xffffffff) ?? offsetValue,
+        compressedSize: nextCompressed,
+        size: nextSize,
+        offset: nextOffset,
       }
     }
-    offset += 4 + size
+    offset += 4 + extraSize
   }
-    throw Error('缺少 ZIP64 文件信息。')
+  throw Error('缺少 ZIP64 文件信息。')
 }
 
-async function readBlobPart(blob: Blob, start: number, end: number) {
+type EpubSource = Blob | Uint8Array<ArrayBuffer>
+
+async function readBlobPart(blob: EpubSource, start: number, end: number) {
+  if (blob instanceof Uint8Array) return blob.subarray(start, end)
   return new Uint8Array(await blob.slice(start, end).arrayBuffer())
 }
 
-async function readZipEntries(blob: Blob) {
-  const tailSize = Math.min(blob.size, 65_557)
-  const tailStart = blob.size - tailSize
-  const tail = await readBlobPart(blob, tailStart, blob.size)
+async function readZipEntries(blob: EpubSource) {
+  const size = blob instanceof Uint8Array ? blob.byteLength : blob.size
+  const tail = await readBlobPart(blob, Math.max(0, size - 65_557), size)
   const eocdOffset = findSignature(tail, ZIP_EOCD)
   if (eocdOffset < 0) throw Error('EPUB 缺少 ZIP 目录。')
   const eocd = new DataView(tail.buffer, tail.byteOffset + eocdOffset)
@@ -144,23 +151,54 @@ function zip64OffsetFor(locator: DataView) {
   return locator.getBigUint64(8, true)
 }
 
-async function readZipEntry(blob: Blob, entry: ZipEntry) {
+async function readStreamWithLimit(stream: ReadableStream<Uint8Array>, maxBytes: number) {
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > maxBytes) {
+        await reader.cancel()
+        throw Error('电子书条目超出安全读取上限。')
+      }
+      chunks.push(value)
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const output = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    output.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return output
+}
+
+async function readZipEntry(blob: EpubSource, entry: ZipEntry, maxBytes: number) {
   if (entry.flags & 1) throw Error('加密 EPUB 暂不支持。')
+  if (entry.size > maxBytes) throw Error('电子书条目超出安全读取上限。')
   const localHeader = await readBlobPart(blob, entry.offset, entry.offset + 30)
   const view = new DataView(localHeader.buffer, localHeader.byteOffset)
   if (view.getUint32(0, true) !== ZIP_LOCAL) throw Error('ZIP 文件条目无效。')
   const nameLength = view.getUint16(26, true)
   const extraLength = view.getUint16(28, true)
   const bytes = await readBlobPart(blob, entry.offset + 30 + nameLength + extraLength, entry.offset + 30 + nameLength + extraLength + entry.compressedSize)
-  if (entry.method === 0) return bytes
+  if (entry.method === 0) {
+    if (bytes.byteLength > maxBytes) throw Error('电子书条目超出安全读取上限。')
+    return bytes
+  }
   if (entry.method !== 8 || typeof DecompressionStream === 'undefined') throw Error('当前浏览器无法解压 EPUB。')
   const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
-  return new Uint8Array(await new Response(stream).arrayBuffer())
+  return readStreamWithLimit(stream, maxBytes)
 }
 
-async function readZipEntryByName(blob: Blob, entries: ZipEntry[], name: string) {
+async function readZipEntryByName(blob: EpubSource, entries: ZipEntry[], name: string, maxBytes: number) {
   const entry = entries.find(candidate => candidate.name === normalizePath(name))
-  return entry ? readZipEntry(blob, entry) : undefined
+  return entry ? readZipEntry(blob, entry, maxBytes) : undefined
 }
 
 function dataUrl(blob: Blob) {
@@ -227,16 +265,25 @@ async function imageDataUrl(blob: Blob) {
   })
 }
 
-async function extractEpub(blob: Blob, filename: string): Promise<PrivateBookMetadata> {
+async function extractEpub(blob: EpubSource, filename: string, strict = false): Promise<PrivateBookMetadata> {
   const entries = await readZipEntries(blob)
-  const containerBytes = await readZipEntryByName(blob, entries, 'META-INF/container.xml')
-  if (!containerBytes) return mergeEbookMetadata(filename)
+  const containerBytes = await readZipEntryByName(blob, entries, 'META-INF/container.xml', MAX_METADATA_XML_BYTES)
+  if (!containerBytes) {
+    if (strict) throw Error('无法解析 EPUB 目录结构，已保留原有信息。')
+    return mergeEbookMetadata(filename)
+  }
   const container = new DOMParser().parseFromString(new TextDecoder().decode(containerBytes), 'application/xml')
   const opfPath = firstAttribute(container, 'rootfile', 'full-path')
-  if (!opfPath) return mergeEbookMetadata(filename)
+  if (!opfPath) {
+    if (strict) throw Error('无法读取 EPUB 元数据索引，已保留原有信息。')
+    return mergeEbookMetadata(filename)
+  }
   const decodedOpfPath = decodeURIComponent(opfPath)
-  const opfBytes = await readZipEntryByName(blob, entries, decodedOpfPath)
-  if (!opfBytes) return mergeEbookMetadata(filename)
+  const opfBytes = await readZipEntryByName(blob, entries, decodedOpfPath, MAX_METADATA_XML_BYTES)
+  if (!opfBytes) {
+    if (strict) throw Error('无法读取 EPUB 元数据文件，已保留原有信息。')
+    return mergeEbookMetadata(filename)
+  }
   const opf = new DOMParser().parseFromString(new TextDecoder().decode(opfBytes), 'application/xml')
   const opfDirectory = decodedOpfPath.split('/').slice(0, -1).join('/')
   const items = Array.from(opf.getElementsByTagName('*'))
@@ -254,8 +301,10 @@ async function extractEpub(blob: Blob, filename: string): Promise<PrivateBookMet
     || items.find(item => item.mediaType.startsWith('image/') && (/cover/i.test(item.id) || /cover/i.test(item.href)))
   let cover: string | undefined
   if (coverItem) {
-    const imageBytes = await readZipEntryByName(blob, entries, resolvePath(opfDirectory, coverItem.href))
-    if (imageBytes) cover = await imageDataUrl(new Blob([imageBytes], { type: coverItem.mediaType }))
+    try {
+      const imageBytes = await readZipEntryByName(blob, entries, resolvePath(opfDirectory, coverItem.href), MAX_COVER_IMAGE_BYTES)
+      if (imageBytes) cover = await imageDataUrl(new Blob([imageBytes], { type: coverItem.mediaType }))
+    } catch { /* Skip oversized or unreadable cover images without failing book metadata extraction. */ }
   }
   return mergeEbookMetadata(filename, {
     title: firstText(opf, 'title'),
@@ -314,11 +363,24 @@ async function extractPdf(blob: Blob, filename: string): Promise<PrivateBookMeta
   }
 }
 
-export async function extractPrivateBookMetadata(blob: Blob, filename: string, format: EbookFormat) {
+export async function extractPrivateBookMetadata(
+  blob: Blob,
+  filename: string,
+  format: EbookFormat,
+  bytes?: ArrayBuffer,
+  options?: { strict?: boolean },
+) {
+  const strict = Boolean(options?.strict)
   const fallback = mergeEbookMetadata(filename)
   try {
-    return format === 'epub' ? await extractEpub(blob, filename) : await extractPdf(blob, filename)
-  } catch {
+    if (format === 'pdf') return await extractPdf(blob, filename)
+    return await extractEpub(bytes ? new Uint8Array(bytes) : blob, filename, strict)
+  } catch (cause) {
+    if (strict) {
+      throw cause instanceof Error && /已保留原有信息|超出安全读取上限|加密/.test(cause.message)
+        ? cause
+        : Error('无法解析该电子书的内置信息，已保留原有资料。')
+    }
     return fallback
   }
 }
