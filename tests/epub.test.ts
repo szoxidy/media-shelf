@@ -27,6 +27,7 @@ import {
   alignEpubPaginatedScrollOffset,
   EpubTextFormatter,
   measureCfiOffsetInContents,
+  resolveEpubPaginatedSpread,
   syncEpubVisibleFocusables,
 } from '../src/infrastructure/epub-dom.ts'
 
@@ -741,7 +742,7 @@ test('滚动模式独立按章节索引计算首末边界、切章并按真实�
     return rendition
   })
   const file = shallowRef<PrivateBook | null>({ id: 'multi', filename: 'multi.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
-  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as const })
+  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as 'scrolled-doc' | 'paginated' })
   let reader!: ReturnType<typeof useEpubReader>
   const node = () => ({})
   const app = createRenderer<object, object>({
@@ -987,4 +988,539 @@ test('EPUB 渲染无论任何浏览器 UA 都严格禁用 allowScriptedContent',
   unmount = () => app.unmount()
   await new Promise<void>(resolve => watch(reader.loading, loading => { if (!loading) resolve() }))
   assert.equal(capturedOptions?.allowScriptedContent, false)
+})
+
+test('根文档滚屏监听 window 滚动、支持温和沉浸与章末防回弹，切章自动归零', async t => {
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  const winListeners = new Map<string, () => void>()
+  let scrollY = 0
+  const rootEl = { scrollHeight: 2000, clientHeight: 600, get scrollTop() { return scrollY } }
+  const mockWin = {
+    URL,
+    decodeURIComponent,
+    innerWidth: 390,
+    innerHeight: 600,
+    get scrollY() { return scrollY },
+    scrollTo: (_x: number, y: number) => { scrollY = y },
+    getComputedStyle: () => ({ overflowY: 'visible' }),
+    addEventListener: (name: string, fn: () => void) => { winListeners.set(name, fn) },
+    removeEventListener: (name: string) => { winListeners.delete(name) },
+  }
+  stubGlobal(t, 'window', mockWin)
+  stubGlobal(t, 'document', { scrollingElement: rootEl, documentElement: rootEl })
+  stubGlobal(t, 'requestAnimationFrame', setImmediate)
+  stubGlobal(t, 'cancelAnimationFrame', clearImmediate)
+  stubGlobal(t, 'matchMedia', () => ({ matches: false }))
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: () => {} })
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">wscroll</dc:identifier><dc:title>W</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>')
+  zip.file('OEBPS/c1.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>一</p></body></html>')
+  zip.file('OEBPS/c2.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>二</p></body></html>')
+  const blob = new Blob([await zip.generateAsync({ type: 'uint8array' })], { type: 'application/epub+zip' })
+  const noop = () => {}
+  let chapterIdx = 0
+  let opened: Promise<unknown>
+  const location = () => {
+    const point = { cfi: `epubcfi(/6/${(chapterIdx + 1) * 2}!/4/2:0)`, index: chapterIdx, displayed: { page: 1, total: 1 } }
+    return { start: point, end: point, atStart: chapterIdx === 0, atEnd: chapterIdx === 1 }
+  }
+  let relocate = (_loc: ReturnType<typeof location>) => {}
+  const rendition = {
+    settings: { flow: 'scrolled-doc', spread: 'none' },
+    manager: { container: { scrollTop: 0, scrollHeight: 2000, clientHeight: 2000 }, writingMode: 'horizontal-tb', settings: { direction: 'ltr', axis: 'vertical', gap: 0 }, views: [] },
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: noop },
+    on: (_event: string, fn: typeof relocate) => { relocate = fn },
+    q: { enqueue: async (fn: () => void) => fn() },
+    getContents: () => [],
+    currentLocation: location,
+    display: async (target = '') => {
+      await opened
+      if (target.includes('c2.xhtml')) chapterIdx = 1
+      relocate(location())
+    },
+    flow(value: string) { this.settings.flow = value },
+    reportLocation: async () => { relocate(location()) },
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', function (this: { opened: Promise<unknown> }) {
+    opened = this.opened
+    return rendition
+  })
+  let immerseCalls = 0
+  const file = shallowRef<PrivateBook | null>({ id: 'wscroll', filename: 'w.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
+  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as 'scrolled-doc' | 'paginated' })
+  let reader!: ReturnType<typeof useEpubReader>
+  const node = () => ({})
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({
+      file, preferences, host: shallowRef({ clientWidth: 390, clientHeight: 2000, getBoundingClientRect: () => ({ left: 0, right: 390, top: -scrollY, bottom: 2000 - scrollY, width: 390, height: 2000 }) } as HTMLElement),
+      readerTheme: ref('paper'), doublePage: ref(false),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop,
+      onEnterImmersive: () => { immerseCalls++ },
+    })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>((resolve, reject) => watch(reader.loading, loading => {
+    if (!loading) reader.error.value ? reject(Error(reader.error.value)) : resolve()
+  }))
+
+  assert.ok(winListeners.has('scroll'))
+  // 向下滚动超过阈值进入沉浸
+  scrollY = 120
+  winListeners.get('scroll')?.()
+  assert.equal(immerseCalls, 1)
+  assert.equal(reader.chapterProgress.value, 120 / 1400)
+
+  // 轻微上滑 60px 不触发事件
+  scrollY = 60
+  winListeners.get('scroll')?.()
+  assert.equal(immerseCalls, 1)
+
+  // 到达章末及底部回弹不弹出控件
+  scrollY = 1400
+  winListeners.get('scroll')?.()
+  scrollY = 1360
+  winListeners.get('scroll')?.()
+  assert.equal(immerseCalls, 2)
+
+  // 滚回章节最顶部保持沉浸，不自动弹出工具栏，并重置向下滚动基准
+  scrollY = 0
+  winListeners.get('scroll')?.()
+  assert.equal(immerseCalls, 2)
+  scrollY = 100
+  winListeners.get('scroll')?.()
+  assert.equal(immerseCalls, 3)
+
+  // 滚到中途切下一章后，window.scrollY 自动归零
+  scrollY = 700
+  winListeners.get('scroll')?.()
+  await reader.turn('next')
+  assert.equal(scrollY, 0)
+})
+
+test('鼠标轻点正文可切换沉浸控件，拖选文本、点链接和触控 pointer 事件不误触发', async () => {
+  const { bindReaderTouchSurface } = await import('../src/infrastructure/epub-interaction.ts')
+  const target = new EventTarget() as unknown as HTMLElement
+  let toggles = 0
+  let selection = ''
+  let panelOpen = false
+  const unbind = bindReaderTouchSurface({
+    target,
+    resolvePoint: point => ({ x: point.clientX, y: point.clientY }),
+    hasSelection: () => Boolean(selection),
+    getFlow: () => 'paginated',
+    hasOpenPanel: () => panelOpen,
+    onTurn: () => {},
+    onToggleChrome: () => { toggles++ },
+  })
+  const emitPointer = (type: string, init: Record<string, unknown>) => {
+    const { target: customTarget, ...rest } = init
+    const event = new Event(type)
+    Object.assign(event, { pointerId: 1, isPrimary: true, button: 0, pointerType: 'mouse', clientX: 250, clientY: 300, ...rest })
+    if (customTarget) Object.defineProperty(event, 'target', { configurable: true, value: customTarget })
+    target.dispatchEvent(event)
+  }
+
+  // 正常鼠标轻点正文 -> 触发 1 次
+  emitPointer('pointerdown', {})
+  emitPointer('pointerup', {})
+  assert.equal(toggles, 1)
+
+  // 触控 pointerType='touch' 不在 pointer 通道触发（交由 touchend，防二次切换）
+  emitPointer('pointerdown', { pointerType: 'touch' })
+  emitPointer('pointerup', { pointerType: 'touch' })
+  assert.equal(toggles, 1)
+
+  // 鼠标拖拽选字（位移 > 6px 或存在选区）不触发
+  emitPointer('pointerdown', { clientX: 200, clientY: 300 })
+  emitPointer('pointerup', { clientX: 260, clientY: 300 })
+  assert.equal(toggles, 1)
+
+  selection = '已选文字'
+  emitPointer('pointerdown', {})
+  selection = ''
+  emitPointer('pointerup', {})
+  assert.equal(toggles, 1)
+
+  // 面板展开时不触发
+  panelOpen = true
+  emitPointer('pointerdown', {})
+  panelOpen = false
+  emitPointer('pointerup', {})
+  assert.equal(toggles, 1)
+
+  // 命中链接不触发
+  const linkTarget = { closest: (sel: string) => sel.includes('a') ? {} : null }
+  emitPointer('pointerdown', { target: linkTarget })
+  emitPointer('pointerup', { target: linkTarget })
+  assert.equal(toggles, 1)
+
+  unbind()
+})
+
+test('滚动切分页再切回滚动按渲染态取锚，保留原段落字符与视口偏移且不误计字数', async t => {
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  const winListeners = new Map<string, () => void>()
+  let scrollY = 2550
+  const rootEl = { scrollHeight: 6600, clientHeight: 844, get scrollTop() { return scrollY } }
+  const mockWin = {
+    URL,
+    decodeURIComponent,
+    innerWidth: 390,
+    innerHeight: 844,
+    get scrollY() { return scrollY },
+    scrollTo: (_x: number, y: number) => {
+      scrollY = y
+      // 模拟浏览器异步在下一帧派发 scroll 事件
+      setImmediate(() => winListeners.get('scroll')?.())
+    },
+    getComputedStyle: () => ({ overflowY: rendition.settings.flow === 'scrolled-doc' ? 'visible' : 'hidden' }),
+    addEventListener: (name: string, fn: () => void) => { winListeners.set(name, fn) },
+    removeEventListener: (name: string) => { winListeners.delete(name) },
+  }
+  stubGlobal(t, 'window', mockWin)
+  stubGlobal(t, 'document', { scrollingElement: rootEl, documentElement: rootEl })
+  stubGlobal(t, 'requestAnimationFrame', (cb: () => void) => setTimeout(cb, 0))
+  stubGlobal(t, 'cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id))
+  stubGlobal(t, 'matchMedia', () => ({ matches: false }))
+  const writes: string[] = []
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: (_k: string, v: string) => writes.push(v) })
+  stubGlobal(t, 'NodeFilter', { SHOW_TEXT: 4 })
+  stubGlobal(t, 'Node', { TEXT_NODE: 3, ELEMENT_NODE: 1 })
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">rt</dc:identifier><dc:title>RT</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>')
+  zip.file('OEBPS/c1.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>测试</p></body></html>')
+  const blob = new Blob([await zip.generateAsync({ type: 'uint8array' })], { type: 'application/epub+zip' })
+  const noop = () => {}
+  const rect = (top: number, bottom: number) => ({ left: 0, right: 374, top, bottom, width: 374, height: bottom - top })
+  // 模拟第 10 段：首字在 y=2490（已滚过视口顶 2562），第 54 字在 y=2567（位于视口顶部 +5px）；第 11 段首字在 y=2723
+  const p10Text = '甲'.repeat(60)
+  const p11Text = '乙'.repeat(20)
+  const p10Node = { data: p10Text, parentElement: { closest: () => null, getBoundingClientRect: () => rect(2490, 2650) } }
+  const p11Node = { data: p11Text, parentElement: { closest: () => null, getBoundingClientRect: () => rect(2723, 2800) } }
+  const textNodes = [p10Node, p11Node]
+  const activeContents = [{
+    cfiBase: '/6/2',
+    window: {
+      scrollX: 0,
+      scrollY: 0,
+      frameElement: {
+        isConnected: true,
+        getBoundingClientRect: () => ({ left: 8, right: 382, top: 8 - scrollY, bottom: 6608 - scrollY, width: 374, height: 6600 }),
+      },
+    },
+    document: {
+      body: { innerText: '字'.repeat(3000) },
+      head: { appendChild: noop },
+      fonts: { ready: Promise.resolve(), load: async () => {} },
+      getElementById: () => null,
+      createElement: () => ({ dataset: {}, style: {}, setAttribute: noop }),
+      querySelectorAll: () => [],
+      createTreeWalker: () => {
+        let i = 0
+        return { nextNode: () => textNodes[i++] ?? null }
+      },
+      createRange: () => {
+        let node: typeof p10Node = p10Node
+        let whole = true
+        let offset = 0
+        return {
+          selectNodeContents(n: typeof p10Node) { node = n; whole = true; offset = 0 },
+          setStart(n: typeof p10Node, off: number) { node = n; whole = false; offset = off },
+          setEnd() {},
+          collapse() {},
+          getBoundingClientRect() {
+            if (whole) return node === p10Node ? rect(2490, 2650) : rect(2723, 2800)
+            if (node === p10Node) return offset >= 54 ? rect(2567, 2595) : rect(2490, 2518)
+            return rect(2723, 2751)
+          },
+          getClientRects() { return [this.getBoundingClientRect()] },
+          get cfi() { return node === p10Node ? `epubcfi(/6/2!/4/22/1:${offset})` : `epubcfi(/6/2!/4/24/1:${offset})` },
+        }
+      },
+    },
+    cfiFromRange: (r: { cfi: string }) => r.cfi,
+    range: (cfi: string) => {
+      const isP10 = cfi.includes('/4/22/')
+      const offset = Number(cfi.match(/:(\d+)\)$/)?.[1] || 0)
+      return {
+        startContainer: { nodeType: 1, getBoundingClientRect: () => isP10 ? rect(offset >= 54 ? 2567 : 2490, 2595) : rect(2723, 2751), getClientRects: () => [isP10 ? rect(offset >= 54 ? 2567 : 2490, 2595) : rect(2723, 2751)] },
+        startOffset: 0,
+      }
+    },
+  }]
+  const location = () => {
+    const point = { cfi: 'epubcfi(/6/2!/4/2:0)', index: 0, displayed: { page: 1, total: 8 } }
+    return { start: point, end: point, atStart: false, atEnd: false }
+  }
+  let opened: Promise<unknown>
+  const manager = {
+    container: { scrollLeft: 0, scrollTop: 0, scrollWidth: 3000, clientWidth: 374, scrollHeight: 6600, clientHeight: 844, addEventListener: noop, removeEventListener: noop },
+    writingMode: 'horizontal-tb',
+    settings: { direction: 'ltr', axis: 'vertical', gap: 0 },
+    layout: { delta: 374 },
+    views: [],
+    updateLayout: noop,
+    scrollTo: (x: number, y: number) => { manager.container.scrollLeft = x; manager.container.scrollTop = y },
+  }
+  const rendition = {
+    settings: { flow: 'scrolled-doc', spread: 'none' },
+    manager,
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: noop },
+    on: noop,
+    q: { enqueue: async (fn: () => void) => fn() },
+    getContents: () => activeContents,
+    currentLocation: location,
+    display: async () => { await opened },
+    resize: noop,
+    spread(value: string) { this.settings.spread = value },
+    flow(value: string) {
+      this.settings.flow = value
+      manager.settings.axis = value === 'scrolled-doc' ? 'vertical' : 'horizontal'
+    },
+    reportLocation: async () => {},
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', function (this: { opened: Promise<unknown> }) {
+    opened = this.opened
+    return rendition
+  })
+  let countedChars = 0
+  const file = shallowRef<PrivateBook | null>({ id: 'rt', filename: 'rt.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
+  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'scrolled-doc' as 'scrolled-doc' | 'paginated' })
+  let reader!: ReturnType<typeof useEpubReader>
+  const node = () => ({})
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({
+      file, preferences,
+      host: shallowRef({ clientWidth: 374, clientHeight: 844, getBoundingClientRect: () => ({ left: 8, right: 382, top: 8 - scrollY, bottom: 6608 - scrollY, width: 374, height: 6600 }) } as HTMLElement),
+      readerTheme: ref('night'), doublePage: ref(false),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop,
+      getTopInset: () => 12,
+      onReadChars: chars => { countedChars += chars },
+    })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>((resolve, reject) => watch(reader.loading, loading => {
+    if (!loading) reader.error.value ? reject(Error(reader.error.value)) : resolve()
+  }))
+
+  // 滚动 -> 分页（未调用 pinCurrentAnchor 时也应按 renderedScrolled=true 取到第 10 段 4/22/1:54 而非跳到 4/24/1:0）
+  preferences.value.flow = 'paginated'
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(writes.at(-1), 'epubcfi(/6/2!/4/22/1:54)')
+
+  // 分页 -> 滚回滚动：恢复至原 2550px（含原视口偏移 5px）且不误计字数
+  preferences.value.flow = 'scrolled-doc'
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(writes.at(-1), 'epubcfi(/6/2!/4/22/1:54)')
+  assert.equal(scrollY, 2550)
+  assert.equal(countedChars, 0)
+})
+
+test('分页栏号按容器实际横向位置计算，兼容小数像素与单双页末页边界', () => {
+  // 单页 9 页：小数向上/向下取整均不掉页
+  assert.deepEqual(
+    resolveEpubPaginatedSpread({ scrollLeft: 374.4, scrollWidth: 3366, clientWidth: 374 }, { delta: 374, divisor: 1 }),
+    { spreadIndex: 1, totalSpreads: 9, startPage: 2, endPage: 2, totalPages: 9, delta: 374, maxLeft: 2992 },
+  )
+  assert.deepEqual(
+    resolveEpubPaginatedSpread({ scrollLeft: 372.8, scrollWidth: 2984, clientWidth: 373 }, { delta: 373, divisor: 1 }),
+    { spreadIndex: 1, totalSpreads: 8, startPage: 2, endPage: 2, totalPages: 8, delta: 373, maxLeft: 2611 },
+  )
+  assert.deepEqual(
+    resolveEpubPaginatedSpread({ scrollLeft: 2617.6, scrollWidth: 2992, clientWidth: 374 }, { delta: 374, divisor: 1 }),
+    { spreadIndex: 7, totalSpreads: 8, startPage: 8, endPage: 8, totalPages: 8, delta: 374, maxLeft: 2618 },
+  )
+  // 双页 8 跨 16 页：末页小数回落仍准确落到 15–16 页
+  assert.deepEqual(
+    resolveEpubPaginatedSpread({ scrollLeft: 5788.67, scrollWidth: 6616, clientWidth: 827 }, { delta: 827, divisor: 2 }),
+    { spreadIndex: 7, totalSpreads: 8, startPage: 15, endPage: 16, totalPages: 16, delta: 827, maxLeft: 5789 },
+  )
+})
+
+test('分页切流与小数像素翻页保持页码、进度、首末边界与实际翻页一致', async t => {
+  let unmount: (() => void) | undefined
+  t.after(() => unmount?.())
+  stubGlobal(t, 'window', { URL, decodeURIComponent })
+  stubGlobal(t, 'requestAnimationFrame', setImmediate)
+  stubGlobal(t, 'cancelAnimationFrame', clearImmediate)
+  stubGlobal(t, 'matchMedia', () => ({ matches: true }))
+  stubGlobal(t, 'localStorage', { getItem: () => null, setItem: () => {} })
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier.endsWith('.woff2?url')) return { shortCircuit: true, url: 'data:text/javascript,export default "font.woff2"' }
+    if (specifier === 'epubjs') {
+      const entry = next(specifier, context).url
+      return { shortCircuit: true, url: `data:text/javascript,import lib from '${entry}';export default lib.default` }
+    }
+    return next(specifier, context)
+  } })
+  t.after(() => hooks.deregister())
+  const { useEpubReader } = await import('../src/composables/useEpubReader.ts')
+  const { useReaderMotion } = await import('../src/composables/useReaderMotion.ts')
+
+  // 验证排版切换动效不再使用 transform 缩放，避免干扰 epub.js 实时边界计算
+  const keyframesLog: Keyframe[][] = []
+  stubGlobal(t, 'matchMedia', () => ({ matches: false }))
+  const fakeStage = {
+    animate(frames: Keyframe[]) {
+      keyframesLog.push(frames)
+      return { finished: Promise.resolve(), cancel() {} }
+    },
+  } as unknown as HTMLElement
+  let motion!: ReturnType<typeof useReaderMotion>
+  const noop = () => {}
+  const node = () => ({})
+  const motionApp = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() { motion = useReaderMotion(() => fakeStage); return () => null } })
+  motionApp.mount({})
+  await motion.changeLayout(async () => {})
+  motionApp.unmount()
+  assert.ok(keyframesLog.length >= 2)
+  assert.equal(keyframesLog.flat().some(frame => 'transform' in frame), false)
+
+  stubGlobal(t, 'matchMedia', () => ({ matches: true }))
+  const zip = new JSZip()
+  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
+  zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+  zip.file('OEBPS/content.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">pag-sync</dc:identifier><dc:title>PS</dc:title><dc:language>zh</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>')
+  zip.file('OEBPS/c1.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>一</p></body></html>')
+  zip.file('OEBPS/c2.xhtml', '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>二</p></body></html>')
+  const blob = new Blob([await zip.generateAsync({ type: 'uint8array' })], { type: 'application/epub+zip' })
+
+  let chapterIdx = 0
+  let opened: Promise<unknown>
+  let relocate = (_loc: unknown) => {}
+  const prevCalls: number[] = []
+  const nextCalls: number[] = []
+  const container = {
+    scrollLeft: 0,
+    scrollTop: 0,
+    scrollWidth: 3366,
+    clientWidth: 374,
+    addEventListener: noop,
+    removeEventListener: noop,
+  }
+  const manager = {
+    container,
+    writingMode: 'horizontal-tb',
+    settings: { direction: 'ltr', axis: 'horizontal', gap: 40 },
+    layout: { delta: 374, divisor: 1 },
+    views: [],
+    updateLayout: noop,
+    // 模拟 125% 缩放下非零整栏偏移带 +0.4 小数像素
+    scrollTo: (x: number) => { container.scrollLeft = x > 0 && x < 2992 ? x + 0.4 : x },
+  }
+  const staleLocation = () => {
+    const point = { cfi: `epubcfi(/6/${(chapterIdx + 1) * 2}!/4/2:0)`, index: chapterIdx, displayed: { page: 1, total: 9 } }
+    return { start: point, end: point, atStart: chapterIdx === 0, atEnd: false }
+  }
+  const rendition = {
+    settings: { flow: 'paginated', spread: 'none' },
+    manager,
+    hooks: { content: { register: noop } },
+    themes: { register: noop, select: noop, override: noop },
+    on: (_event: string, fn: typeof relocate) => { relocate = fn },
+    q: { enqueue: async (fn: () => void) => fn() },
+    getContents: () => [],
+    currentLocation: staleLocation,
+    display: async () => { await opened; relocate(staleLocation()) },
+    next: async () => { nextCalls.push(chapterIdx); chapterIdx = 1; container.scrollLeft = 0; container.scrollWidth = 374 },
+    prev: async () => { prevCalls.push(chapterIdx); chapterIdx = 0; container.scrollLeft = 2992; container.scrollWidth = 3366 },
+    reportLocation: async () => {},
+    destroy: noop,
+  }
+  t.mock.method(require('epubjs').Book.prototype, 'renderTo', function (this: { opened: Promise<unknown> }) {
+    opened = this.opened
+    return rendition
+  })
+  const file = shallowRef<PrivateBook | null>({ id: 'pag-sync', filename: 'p.epub', format: 'epub', blob, size: 1, addedAt: '', entryId: null, trashed: false })
+  const preferences = ref({ ...defaultReaderPreferences(390, true), flow: 'paginated' as const })
+  let reader!: ReturnType<typeof useEpubReader>
+  const app = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  }).createApp({ setup() {
+    reader = useEpubReader({
+      file, preferences,
+      host: shallowRef({ clientWidth: 374, clientHeight: 818, getBoundingClientRect: () => ({ left: 8, right: 382, top: 8, bottom: 826, width: 374, height: 818 }) } as HTMLElement),
+      readerTheme: ref('night'), doublePage: ref(false),
+      onActivity: noop, onKeydown: noop, onWheel: noop, onDismissPanels: noop, onAnnotationOpen: noop, onLayoutSettled: noop,
+    })
+    return () => null
+  } })
+  app.mount({})
+  unmount = () => app.unmount()
+  await new Promise<void>((resolve, reject) => watch(reader.loading, loading => {
+    if (!loading) reader.error.value ? reject(Error(reader.error.value)) : resolve()
+  }))
+
+  // 即使 epub.js 迟到的 relocated 错报为第 1 页、atStart=true，位于第 2 页偏移时仍准确显示第 2 页且可翻回上一页
+  container.scrollLeft = 374.4
+  relocate(staleLocation())
+  assert.equal(reader.position.value, '2')
+  assert.equal(reader.chapterProgress.value, 2 / 9)
+  assert.equal(reader.atStart.value, false)
+
+  // 倒数第 2 页带 +0.4px 偏移点下一页必须落到第 9 页，不能跳过末页直奔下一章
+  container.scrollLeft = 2618.4
+  relocate(staleLocation())
+  assert.equal(reader.position.value, '8')
+  await reader.turn('next')
+  assert.equal(container.scrollLeft, 2992)
+  assert.equal(reader.position.value, '9')
+  assert.equal(reader.chapterProgress.value, 1)
+  assert.equal(nextCalls.length, 0)
+
+  // 第 9 页再点下一页才进入第 2 章
+  await reader.turn('next')
+  assert.deepEqual(nextCalls, [0])
+  assert.equal(reader.atEnd.value, true)
+  assert.equal(reader.atStart.value, false)
+
+  // 第 2 章第 1 页残留 +0.4px 时点上一页须先归零再切回第 1 章末页
+  container.scrollLeft = 0.4
+  await reader.turn('prev')
+  assert.deepEqual(prevCalls, [1])
+  assert.equal(reader.position.value, '9')
 })

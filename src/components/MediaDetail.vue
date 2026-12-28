@@ -6,7 +6,7 @@ import CoverImage from './CoverImage.vue'
 import ReviewText from './ReviewText.vue'
 import SelectMenu from './SelectMenu.vue'
 import RatingInput from './RatingInput.vue'
-import { isScore, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
+import { isScore, safeCoverUrl, safePublicUrl, shelfStatuses, statusLabel } from '../domain/library.ts'
 import { localDay } from '../domain/reading.ts'
 import { compressImageFile } from '../infrastructure/image-compression.ts'
 import type { PrivateBook } from '../domain/ebook-file.ts'
@@ -18,6 +18,32 @@ const infoEditing = ref(false)
 const infoError = ref('')
 const draft = ref({ status: 'unmarked' as ShelfStatus, review: '', score: '', spoiler: false })
 const infoDraft = ref({ title: '', subtitle: '', creator: '', publisher: '', year: '', tags: '', cover: '', summary: '' })
+type InfoDraft = typeof infoDraft.value
+type NormalizedInfo = {
+  title: string
+  subtitle?: string
+  creator?: string
+  publisher?: string
+  year?: string
+  tags: string[]
+  cover?: string
+  summary?: string
+}
+let initialInfo: NormalizedInfo | null = null
+
+function normalizeInfoDraft(source: InfoDraft): NormalizedInfo {
+  return {
+    title: source.title.trim(),
+    subtitle: source.subtitle.trim() || undefined,
+    creator: source.creator.trim() || undefined,
+    publisher: source.publisher.trim() || undefined,
+    year: source.year.trim() || undefined,
+    tags: source.tags.split(/[、,，/\s]+/).map(tag => tag.trim()).filter(Boolean),
+    cover: source.cover.trim() || undefined,
+    summary: source.summary.trim() || undefined,
+  }
+}
+
 function syncInfoDraft(item: MediaItem | null) {
   infoError.value = ''
   infoDraft.value = {
@@ -30,6 +56,7 @@ function syncInfoDraft(item: MediaItem | null) {
     cover: item?.cover || '',
     summary: item?.summary || '',
   }
+  initialInfo = item ? normalizeInfoDraft(infoDraft.value) : null
 }
 watch(() => props.item, (item, previous) => {
   if (item?.id !== previous?.id) {
@@ -71,18 +98,36 @@ async function pickInfoCover(event: Event) {
   catch (cause) { infoError.value = cause instanceof Error ? cause.message : '图片处理失败，请重试。' }
 }
 function saveInfo() {
-  if (!props.item || !infoDraft.value.title.trim()) return
+  if (!props.item) return
+  const next = normalizeInfoDraft(infoDraft.value)
+  if (!next.title) return
   infoError.value = ''
-  emit('updateInfo', {
-    title: infoDraft.value.title.trim(),
-    subtitle: infoDraft.value.subtitle.trim() || undefined,
-    creator: infoDraft.value.creator.trim() || undefined,
-    publisher: infoDraft.value.publisher.trim() || undefined,
-    year: infoDraft.value.year.trim() || undefined,
-    tags: infoDraft.value.tags.split(/[、,，/\s]+/).map(tag => tag.trim()).filter(Boolean),
-    cover: infoDraft.value.cover.trim() || undefined,
-    summary: infoDraft.value.summary.trim() || undefined,
+  const base = initialInfo ?? normalizeInfoDraft({
+    title: props.item.title || '',
+    subtitle: props.item.subtitle || '',
+    creator: props.item.creator || '',
+    publisher: props.item.publisher || '',
+    year: props.item.year || '',
+    tags: props.item.tags.join(' ') || '',
+    cover: props.item.cover || '',
+    summary: props.item.summary || '',
   })
+  const patch: Partial<MediaItem> = {}
+  for (const field of ['title', 'subtitle', 'creator', 'publisher', 'year', 'cover', 'summary'] as const) {
+    if (next[field] !== base[field]) patch[field] = next[field]
+  }
+  if (next.tags.length !== base.tags.length || next.tags.some((tag, i) => tag !== base.tags[i])) {
+    patch.tags = next.tags
+  }
+  if (!Object.keys(patch).length) {
+    infoEditing.value = false
+    return
+  }
+  if (patch.cover && !safeCoverUrl(patch.cover)) {
+    infoError.value = '封面地址无效，仅支持 HTTPS 链接或图片文件。'
+    return
+  }
+  emit('updateInfo', patch)
   infoEditing.value = false
 }
 </script>

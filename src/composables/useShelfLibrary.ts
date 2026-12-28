@@ -1,7 +1,8 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 import { bookCatalog, exampleItems, publicItems } from '../catalog.ts'
-import type { PrivateBook } from '../domain/ebook-file.ts'
+import { editableBookMetadataFields } from '../domain/ebook-file.ts'
+import type { PrivateBook, PrivateBookMetadata } from '../domain/ebook-file.ts'
 import { createUserEntry, mergeShelfCollection, safeCoverUrl } from '../domain/library.ts'
 import type { MediaItem, PersonalRecord, UserEntryDraft } from '../domain/library.ts'
 import { deletePersonalRecord, listPersonalRecords, savePersonalRecord } from '../storage/personal-records.ts'
@@ -75,25 +76,28 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string, 
 
   async function updateItemInfo(id: string, patch: Partial<MediaItem>, explicitBookId?: string) {
     saveError.value = ''
-    if (patch.cover && !safeCoverUrl(patch.cover)) throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
+    const metadataPatch: Partial<PrivateBookMetadata> = {}
+    for (const field of editableBookMetadataFields) {
+      if (Object.hasOwn(patch, field)) metadataPatch[field] = patch[field] as never
+    }
+    if (!Object.keys(metadataPatch).length) return
+    if (metadataPatch.cover && !safeCoverUrl(metadataPatch.cover)) {
+      throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
+    }
     const privateId = explicitBookId ?? privateBookIdFor(id)
     const entry = userEntries.value.find(value => value.id === id)
     if (!privateId && !entry) throw Error('这条作品已不在本机书架，请刷新后重试。')
     if (privateId) {
-      await updatePrivateBookMetadata(privateId, {
-        title: patch.title,
-        subtitle: patch.subtitle,
-        creator: patch.creator,
-        publisher: patch.publisher,
-        year: patch.year,
-        summary: patch.summary,
-        cover: patch.cover,
-        tags: patch.tags,
-      })
+      await updatePrivateBookMetadata(privateId, metadataPatch)
       await refreshPrivateBooks()
     }
     if (entry) {
-      const updated = { ...entry, ...patch, title: patch.title?.trim() || entry.title, tags: patch.tags || entry.tags }
+      const updated: MediaItem = {
+        ...entry,
+        ...metadataPatch,
+        title: metadataPatch.title?.trim() || entry.title,
+        tags: [...(Object.hasOwn(metadataPatch, 'tags') ? (metadataPatch.tags ?? []) : entry.tags)],
+      }
       await saveUserEntry(updated)
       if (active) userEntries.value = userEntries.value.map(value => value.id === id ? updated : value)
     }

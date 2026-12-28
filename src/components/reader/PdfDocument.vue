@@ -6,8 +6,8 @@ import { adjacentPdfPage, normalizePdfPage } from '../../domain/reader-layout.ts
 import { openPdfDocument } from '../../infrastructure/pdf-runtime.ts'
 import { readStorage, storageKeys, writeStorage } from '../../storage/browser-storage.ts'
 
-const props = defineProps<{ file: Blob; bookId: string; night: boolean; spread: boolean }>()
-const emit = defineEmits<{ ready: []; rendered: [] }>()
+const props = defineProps<{ file: Blob; bookId: string; night: boolean; spread: boolean; chromeVisible?: boolean }>()
+const emit = defineEmits<{ ready: []; rendered: []; toggleChrome: [] }>()
 const viewport = ref<HTMLElement>()
 const canvas = ref<HTMLCanvasElement>()
 const secondCanvas = ref<HTMLCanvasElement>()
@@ -115,6 +115,25 @@ function jump(event: Event) {
   input.value = String(pageNumber.value)
 }
 
+let sheetPointer: { id: number; x: number; y: number; at: number } | null = null
+function onSheetPointerDown(event: PointerEvent) {
+  if (!event.isPrimary || (event.pointerType !== 'touch' && event.button !== 0)) { sheetPointer = null; return }
+  if ((event.target as Element | null)?.closest?.('a, button, input, select, textarea, [role="button"]')) { sheetPointer = null; return }
+  sheetPointer = { id: event.pointerId, x: event.clientX, y: event.clientY, at: performance.now() }
+}
+function onSheetPointerUp(event: PointerEvent) {
+  const tap = sheetPointer
+  sheetPointer = null
+  if (!tap || tap.id !== event.pointerId) return
+  if (globalThis.getSelection?.()?.toString()) return
+  if (performance.now() - tap.at < 350 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 10) {
+    emit('toggleChrome')
+  }
+}
+function onSheetPointerCancel() {
+  sheetPointer = null
+}
+
 defineExpose({ turn, canScrollWheel })
 
 watch([pageNumber, zoom, fit, () => props.spread], scheduleRender, { flush: 'post' })
@@ -155,8 +174,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="pdf-document">
-    <div class="pdf-toolbar">
+  <div class="pdf-document" :class="{ 'pdf-document--immersive': chromeVisible === false }">
+    <div class="pdf-toolbar" :aria-hidden="chromeVisible === false" :inert="chromeVisible === false">
       <button class="icon-button" aria-label="缩小 PDF" title="缩小" :disabled="!pages || zoom <= .5" @click="resize(-.25)"><Minus :size="17" /></button>
       <span>{{ Math.round(zoom * 100) }}%</span>
       <button class="icon-button" aria-label="放大 PDF" title="放大" :disabled="!pages || zoom >= 3" @click="resize(.25)"><Plus :size="17" /></button>
@@ -164,12 +183,12 @@ onBeforeUnmount(() => {
       <button class="icon-button" aria-label="适合页面" title="适页" :aria-pressed="fit === 'page'" :disabled="!pages" @click="fit = 'page'; zoom = 1"><Scan :size="18" /></button>
       <button v-if="night" class="icon-button" aria-label="保留 PDF 原色" title="原色" :aria-pressed="originalColors" @click="originalColors = !originalColors"><Palette :size="18" /></button>
     </div>
-    <div ref="viewport" class="pdf-sheet" :class="{ 'pdf-sheet--dim': night && !originalColors }"><div class="pdf-pages"><canvas ref="canvas" role="img" :aria-label="`PDF 第 ${pageNumber} 页，共 ${pages} 页`"></canvas><canvas v-show="lastPage > pageNumber" ref="secondCanvas" role="img" :aria-label="`PDF 第 ${lastPage} 页，共 ${pages} 页`"></canvas></div></div>
+    <div ref="viewport" class="pdf-sheet" :class="{ 'pdf-sheet--dim': night && !originalColors }" @pointerdown="onSheetPointerDown" @pointerup="onSheetPointerUp" @pointercancel="onSheetPointerCancel"><div class="pdf-pages"><canvas ref="canvas" role="img" :aria-label="`PDF 第 ${pageNumber} 页，共 ${pages} 页`"></canvas><canvas v-show="lastPage > pageNumber" ref="secondCanvas" role="img" :aria-label="`PDF 第 ${lastPage} 页，共 ${pages} 页`"></canvas></div></div>
     <button class="reader-edge reader-edge--prev" aria-label="左侧上一页" title="上一页 ←" :disabled="!canPrev" @click="turn('prev')"><ChevronLeft :size="24" /></button>
     <button class="reader-edge reader-edge--next" aria-label="右侧下一页" title="下一页 →" :disabled="!canNext" @click="turn('next')"><ChevronRight :size="24" /></button>
     <p v-if="busy" class="reader-message"><LoaderCircle class="spin" :size="18" />正在显示…</p>
     <p v-if="error" class="reader-message form-error" role="alert">{{ error }}</p>
-    <footer class="reader-pagination">
+    <footer class="reader-pagination" :aria-hidden="chromeVisible === false" :inert="chromeVisible === false">
       <button class="icon-button" aria-label="PDF 上一页" title="上一页" :disabled="!canPrev" @click="turn('prev')"><ChevronLeft :size="22" /></button>
       <label class="pdf-page-input">
         <input :value="pageNumber" type="number" min="1" :max="pages" aria-label="PDF 页码" :disabled="busy || !pages" @change="jump" @keydown.enter.prevent="jump">

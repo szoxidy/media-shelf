@@ -1,6 +1,7 @@
 export type EbookFormat = 'pdf' | 'epub'
 
-export type EditableBookMetadataField = 'title' | 'subtitle' | 'creator' | 'publisher' | 'year' | 'summary' | 'cover' | 'tags'
+export const editableBookMetadataFields = ['title', 'subtitle', 'creator', 'publisher', 'year', 'summary', 'cover', 'tags'] as const
+export type EditableBookMetadataField = (typeof editableBookMetadataFields)[number]
 
 export interface PrivateBookMetadata {
   title?: string

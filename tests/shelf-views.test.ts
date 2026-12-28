@@ -331,3 +331,96 @@ test('书架读取 IndexedDB 失败时以 error 语义弹出提示', { timeout: 
   assert.equal(state.toastTone.value, 'error')
   assert.match(state.toast.value, /模拟书架存储读取失败/)
 })
+
+test('MediaDetail 仅提交实际变动的字段，且 ShelfView / LibraryView 均不覆盖未修改的标签与个人记录', { timeout: 8000 }, async t => {
+  const { default: MediaDetail } = await server.ssrLoadModule('/src/components/MediaDetail.vue')
+  const emitted: Partial<MediaItem>[] = []
+  const item: MediaItem = {
+    id: 'private-book-demo',
+    kind: 'book',
+    status: 'done',
+    title: '被讨厌的勇气',
+    subtitle: '自我启发之父阿德勒的哲学课',
+    creator: '岸见一郎、古贺史健',
+    year: '2015',
+    tags: ['心理学', '关系与沟通'],
+    summary: '公开简介',
+    review: '保留札记',
+    score: 9,
+  }
+  const noop = () => {}
+  const node = () => ({})
+  let detailState!: {
+    infoEditing: { value: boolean }
+    infoDraft: { value: Record<string, string> }
+    toggleInfoEditing: () => void
+    saveInfo: () => void
+  }
+  const renderer = createRenderer<object, object>({
+    createElement: node, createComment: node, createText: node, parentNode: () => null, nextSibling: () => null,
+    insert: noop, remove: noop, patchProp: noop, setText: noop, setElementText: noop,
+  })
+  const app = renderer.createApp({
+    setup() {
+      detailState = MediaDetail.setup(
+        { item, privateBook: { id: 'book-file-1' } },
+        { emit: (name: string, payload: Partial<MediaItem>) => { if (name === 'updateInfo') emitted.push(payload) }, expose: noop },
+      )
+      return () => null
+    },
+  }).provide(ssrContextKey, { modules: new Set() })
+  app.mount({})
+  t.after(() => app.unmount())
+
+  // 无修改或仅首尾空格变动 -> 不触发 updateInfo
+  detailState.toggleInfoEditing()
+  detailState.infoDraft.value.title = '  被讨厌的勇气  '
+  detailState.saveInfo()
+  assert.equal(emitted.length, 0)
+  assert.equal(detailState.infoEditing.value, false)
+
+  // 取消编辑 -> 不触发 updateInfo
+  detailState.toggleInfoEditing()
+  detailState.infoDraft.value.summary = '临时草稿'
+  detailState.toggleInfoEditing()
+  assert.equal(emitted.length, 0)
+
+  // 仅修改简介 -> 只提交 summary
+  detailState.toggleInfoEditing()
+  detailState.infoDraft.value.summary = '精修简介'
+  detailState.saveInfo()
+  assert.deepEqual(emitted.at(-1), { summary: '精修简介' })
+
+  // 主动把书名改回内嵌值 Embedded -> 只提交 title
+  detailState.toggleInfoEditing()
+  detailState.infoDraft.value.title = 'Embedded'
+  detailState.saveInfo()
+  assert.deepEqual(emitted.at(-1), { title: 'Embedded' })
+
+  // 显式清空副标题与标签 -> 仅提交被清空的键
+  detailState.toggleInfoEditing()
+  detailState.infoDraft.value.subtitle = ''
+  detailState.infoDraft.value.tags = ''
+  detailState.saveInfo()
+  assert.deepEqual(emitted.at(-1), { subtitle: undefined, tags: [] })
+
+  // LibraryView 入口只改简介时，不再把未修改的 tags 清成 []，且保留个人感想与自建资料
+  const { saveUserEntry } = await server.ssrLoadModule('/src/storage/user-entries.ts')
+  const { savePersonalRecord } = await server.ssrLoadModule('/src/storage/personal-records.ts')
+  await saveUserEntry({ id: 'user-diff-book', kind: 'book', title: '自建书', creator: '自建作者', status: 'done', tags: ['保留标签'] })
+  await savePersonalRecord({ id: 'user-diff-book', status: 'done', score: 8.5, review: '绝不能丢的札记', spoiler: false })
+  const { state: lib } = await mountView(t, 'LibraryView', '/library?entry=user-diff-book')
+  await new Promise<void>(resolve => {
+    if (lib.loaded.value) resolve()
+    else watch(lib.loaded, () => resolve(), { once: true })
+  })
+  await lib.importBooks([new File(['PK\x03\x04', 'diff-book'], 'diff-book.epub')])
+  const edition = lib.editions.value.find((entry: { book: { entryId: string | null } }) => entry.book.entryId === 'user-diff-book')
+  assert.ok(edition)
+  lib.editBook(edition)
+  await lib.saveBookInfo({ summary: '只改简介' })
+  const updatedEntry = lib.userEntries.value.find((e: MediaItem) => e.id === 'user-diff-book')
+  assert.deepEqual(updatedEntry?.tags, ['保留标签'])
+  assert.equal(updatedEntry?.summary, '只改简介')
+  assert.equal(lib.records.value['user-diff-book']?.review, '绝不能丢的札记')
+})

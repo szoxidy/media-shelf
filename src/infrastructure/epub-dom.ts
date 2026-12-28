@@ -16,6 +16,34 @@ export interface VisibleReadingAnchor {
   viewportOffsetY: number
 }
 
+export interface EpubPaginatedSpread {
+  spreadIndex: number
+  totalSpreads: number
+  startPage: number
+  endPage: number
+  totalPages: number
+  delta: number
+  maxLeft: number
+}
+
+export function resolveEpubPaginatedSpread(
+  container: { scrollLeft: number; scrollWidth: number; clientWidth: number },
+  layout?: { delta?: number; divisor?: number },
+): EpubPaginatedSpread | null {
+  const delta = layout?.delta || container.clientWidth
+  if (!Number.isFinite(delta) || delta <= 0) return null
+  if (!Number.isFinite(container.scrollWidth) || container.scrollWidth <= 0) return null
+  const viewportWidth = container.clientWidth || delta
+  const divisor = layout?.divisor && layout.divisor > 1 ? Math.round(layout.divisor) : 1
+  const totalSpreads = Math.max(1, Math.ceil((container.scrollWidth - 2) / delta))
+  const maxLeft = Math.max(0, container.scrollWidth - viewportWidth)
+  const spreadIndex = Math.max(0, Math.min(totalSpreads - 1, Math.round(container.scrollLeft / delta)))
+  const totalPages = totalSpreads * divisor
+  const startPage = spreadIndex * divisor + 1
+  const endPage = Math.min(totalPages, startPage + divisor - 1)
+  return { spreadIndex, totalSpreads, startPage, endPage, totalPages, delta, maxLeft }
+}
+
 // 0.3.93 的 RTL moveTo 还依赖 view.width()，竖排则按 flow 切换轴和 delta。
 // iframe 内的物理坐标只用于普通横排；其余布局保留 manager.display 的原生目标。
 export function canSnapEpubOffset(manager?: { settings: { direction?: string }; writingMode?: string; layout?: { name?: string } }) {
@@ -24,20 +52,20 @@ export function canSnapEpubOffset(manager?: { settings: { direction?: string }; 
 }
 
 export function createEpubContainerBinding(onScroll: () => void) {
-  let boundContainer: HTMLElement | undefined
+  let boundTarget: EventTarget | undefined
 
   function unbind() {
-    if (!boundContainer) return
-    boundContainer.removeEventListener('scroll', onScroll)
-    boundContainer = undefined
+    if (!boundTarget) return
+    boundTarget.removeEventListener('scroll', onScroll)
+    boundTarget = undefined
   }
 
-  function bind(container: HTMLElement | undefined) {
-    if (container === boundContainer) return
+  function bind(target: EventTarget | undefined) {
+    if (target === boundTarget) return
     unbind()
-    if (!container) return
-    boundContainer = container
-    container.addEventListener('scroll', onScroll, { passive: true })
+    if (!target) return
+    boundTarget = target
+    target.addEventListener('scroll', onScroll, { passive: true })
   }
 
   return { bind, unbind }
@@ -337,9 +365,25 @@ export function findVisibleAnchor(
   contentsList: Contents[],
   formatter: EpubTextFormatter,
   scrolled: boolean,
+  topInset = 0,
 ): VisibleReadingAnchor | null {
   if (!host) return null
-  const viewport = host.getBoundingClientRect()
+  const hostRect = host.getBoundingClientRect()
+  const hasWindow = typeof window !== 'undefined'
+    && Number.isFinite(window.innerWidth) && window.innerWidth > 0
+    && Number.isFinite(window.innerHeight) && window.innerHeight > 0
+  const left = hasWindow ? Math.max(hostRect.left, 0) : hostRect.left
+  const right = hasWindow ? Math.min(hostRect.right, window.innerWidth) : hostRect.right
+  const top = hasWindow ? Math.max(hostRect.top, topInset) : hostRect.top
+  const bottom = hasWindow ? Math.min(hostRect.bottom, window.innerHeight) : hostRect.bottom
+  const viewport = {
+    left,
+    right,
+    top,
+    bottom,
+    width: Math.max(0, right - left),
+    height: Math.max(0, bottom - top),
+  } as DOMRect
   const visible = contentsList.filter(contents => {
     const element = contents.window.frameElement
     if (!element?.isConnected) return false
@@ -359,8 +403,9 @@ export function findVisibleCfi(
   formatter: EpubTextFormatter,
   scrolled: boolean,
   fallback: string,
+  topInset = 0,
 ) {
-  return findVisibleAnchor(host, contentsList, formatter, scrolled)?.cfi || fallback
+  return findVisibleAnchor(host, contentsList, formatter, scrolled, topInset)?.cfi || fallback
 }
 
 export function measureCfiOffsetInContents(

@@ -1,4 +1,4 @@
-import { maxFileBytes, validateFileHeader } from '../domain/ebook-file.ts'
+import { editableBookMetadataFields, maxFileBytes, validateFileHeader } from '../domain/ebook-file.ts'
 import type { EditableBookMetadataField, PrivateBook, PrivateBookMetadata } from '../domain/ebook-file.ts'
 import { extractPrivateBookMetadata } from '../infrastructure/ebook-extractor.ts'
 import { safeCoverUrl } from '../domain/library.ts'
@@ -253,25 +253,18 @@ export async function getPrivateBook(id: string) {
   return { ...metadata, blob }
 }
 
-const EDITABLE_METADATA_FIELDS: EditableBookMetadataField[] = [
-  'title', 'subtitle', 'creator', 'publisher', 'year', 'summary', 'cover', 'tags',
-]
-
 function isFilled(value: string | string[] | undefined): boolean {
   return Array.isArray(value) ? value.length > 0 : typeof value === 'string' && value.trim().length > 0
 }
 
-function sameValue(a: string | string[] | undefined, b: string | string[] | undefined): boolean {
-  if (Array.isArray(a) || Array.isArray(b)) {
-    const left = a ?? []
-    const right = b ?? []
-    return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((v, i) => v === right[i])
-  }
-  return (a ?? '') === (b ?? '')
-}
-
 export async function updatePrivateBookMetadata(id: string, patch: Partial<PrivateBookMetadata>) {
   if (patch.cover && !safeCoverUrl(patch.cover)) throw Error('封面地址无效，仅支持 HTTPS 链接或图片文件。')
+  const changedFields = editableBookMetadataFields.filter(field => Object.hasOwn(patch, field))
+  if (!changedFields.length) {
+    const existing = await readStoredBook(id)
+    if (!existing) throw Error('这本书已不在本机书架，请刷新后重试。')
+    return withEmptyBlob(existing)
+  }
   const result = await updateBook(id, current => {
     if (!current) return undefined
     const previous = current.metadata
@@ -279,17 +272,21 @@ export async function updatePrivateBookMetadata(id: string, patch: Partial<Priva
       Array.isArray(previous?.manualFields)
         ? previous.manualFields
         : (!current.entryId && previous
-            ? EDITABLE_METADATA_FIELDS.filter(field => isFilled(previous[field]))
+            ? editableBookMetadataFields.filter(field => isFilled(previous[field]))
             : []),
     )
-    for (const field of EDITABLE_METADATA_FIELDS) {
-      if (!(field in patch) || sameValue(previous?.[field], patch[field])) continue
-      if (isFilled(patch[field])) manual.add(field)
+    const nextMetadata: PrivateBookMetadata = { ...previous }
+    for (const field of changedFields) {
+      const value = patch[field]
+      if (field === 'tags') nextMetadata.tags = Array.isArray(value) ? [...value] : undefined
+      else nextMetadata[field] = value as string | undefined
+      if (isFilled(value)) manual.add(field)
       else manual.delete(field)
     }
+    nextMetadata.manualFields = [...manual]
     return {
       ...current,
-      metadata: { ...previous, ...patch, manualFields: [...manual] },
+      metadata: nextMetadata,
     }
   })
   return withEmptyBlob(result.item)
@@ -310,7 +307,7 @@ export async function reextractPrivateBookMetadata(id: string) {
       ...extracted,
       manualFields: legacyUnknown ? undefined : [...manual],
     }
-    for (const field of EDITABLE_METADATA_FIELDS) {
+    for (const field of editableBookMetadataFields) {
       const keepPrevious = (legacyUnknown || manual.has(field)) && isFilled(previous?.[field])
       if (field === 'tags') merged.tags = keepPrevious ? previous?.tags : (extracted.tags ?? previous?.tags)
       else merged[field] = keepPrevious ? previous?.[field] : (extracted[field] ?? previous?.[field])

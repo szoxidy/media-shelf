@@ -40,6 +40,7 @@ import {
   createEpubContainerBinding,
   canSnapEpubOffset,
   resolveEpubHorizontalScrollOffset,
+  resolveEpubPaginatedSpread,
   syncEpubFontFace,
   syncEpubTypographyStyle,
   syncEpubVisibleFocusables,
@@ -72,7 +73,7 @@ interface EpubInternalManager {
   container?: HTMLElement
   settings: { gap?: number; direction?: string; axis?: string }
   writingMode?: string
-  layout?: { delta: number; name?: string }
+  layout?: { delta: number; divisor?: number; name?: string }
   views?: { forEach: (callback: (view: EpubInternalView) => void) => void }
   updateLayout: () => void
   scrollTo: (x: number, y: number, silent?: boolean) => void
@@ -99,10 +100,11 @@ interface UseEpubReaderOptions {
   onAnnotationOpen: () => void
   onLayoutSettled: () => void
   onToggleChrome?: () => void
-  onScrollDirection?: (direction: 'down' | 'up') => void
+  onEnterImmersive?: () => void
   onReadChars?: (chars: number) => void
   canCountChars?: () => boolean
   hasOpenPanel?: () => boolean
+  getTopInset?: () => number
 }
 
 export function useEpubReader({
@@ -118,10 +120,11 @@ export function useEpubReader({
   onAnnotationOpen,
   onLayoutSettled,
   onToggleChrome,
-  onScrollDirection,
+  onEnterImmersive,
   onReadChars,
   canCountChars,
   hasOpenPanel,
+  getTopInset,
 }: UseEpubReaderOptions) {
   const loading = ref(false)
   const ready = ref(false)
@@ -130,7 +133,6 @@ export function useEpubReader({
   const turning = ref(false)
   const atStart = ref(true)
   const atEnd = ref(false)
-  const scrollContainer = shallowRef<HTMLElement>()
   const sectionIndex = ref<number>()
   const chapter = computed(() => {
     const index = sectionIndex.value ?? book?.spine.get(currentSection.value)?.index
@@ -153,9 +155,11 @@ export function useEpubReader({
   let hostSurfaceCleanup: (() => void) | undefined
   let iframeEventsBlocked = false
   let typographyFrame = 0
+  let programmaticScrollFrame = 0
   let structuralTimer: ReturnType<typeof setTimeout> | undefined
   let anchorSettleTimer: ReturnType<typeof setTimeout> | undefined
   let scrollSaveTimer: ReturnType<typeof setTimeout> | undefined
+  let programmaticScrollTimer: ReturnType<typeof setTimeout> | undefined
   let programmaticScroll = false
   let generation = 0
   let positionVersion = 0
@@ -168,10 +172,6 @@ export function useEpubReader({
   let lastLocation: ReaderLocation | undefined
   const sectionCharCounts = new Map<string, number>()
   const sectionProgress = new Map<string, { watermark: number; readable: number; emitted: number }>()
-
-  function paginatedReadProgress(location: ReaderLocation) {
-    return safeChapterProgress(Math.max(0, location.start.displayed.page - 1), location.start.displayed.total)
-  }
 
   function trackSectionChars(href: string, progress: number, allowCount: boolean) {
     if (!href) return
@@ -224,6 +224,86 @@ export function useEpubReader({
     return preferences.value.flow === 'scrolled-doc'
   }
 
+  function isRenderedScrolledFlow() {
+    return rendition ? rendition.settings.flow === 'scrolled-doc' : isScrolledFlow()
+  }
+
+  function usesWindowScroll(scrolled = isScrolledFlow()) {
+    const container = rendition?.manager?.container
+    if (!scrolled || !container || typeof window === 'undefined' || typeof document === 'undefined' || !document.scrollingElement) {
+      return false
+    }
+    if (typeof window.getComputedStyle !== 'function') return false
+    try {
+      const overflowY = window.getComputedStyle(container).overflowY
+      return overflowY === 'visible' || overflowY === 'clip'
+    } catch {
+      return false
+    }
+  }
+
+  function visibleTopInset(scrolled = isScrolledFlow()) {
+    return usesWindowScroll(scrolled) ? Math.max(0, getTopInset?.() ?? 0) : 0
+  }
+
+  function markProgrammaticScroll() {
+    programmaticScroll = true
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(programmaticScrollFrame)
+    clearTimeout(programmaticScrollTimer)
+    programmaticScrollFrame = 0
+    programmaticScrollTimer = undefined
+    if (typeof requestAnimationFrame === 'function') {
+      programmaticScrollFrame = requestAnimationFrame(() => {
+        programmaticScrollFrame = requestAnimationFrame(() => {
+          programmaticScrollFrame = 0
+          programmaticScroll = false
+        })
+      })
+    } else {
+      programmaticScrollTimer = setTimeout(() => {
+        programmaticScrollTimer = undefined
+        programmaticScroll = false
+      }, 0)
+    }
+  }
+
+  function readScrollMetrics() {
+    if (usesWindowScroll()) {
+      const root = document.scrollingElement || document.documentElement
+      const clientHeight = window.innerHeight || root.clientHeight || 0
+      return {
+        scrollTop: Math.max(0, window.scrollY ?? root.scrollTop ?? 0),
+        scrollHeight: root.scrollHeight,
+        clientHeight,
+      }
+    }
+    const container = rendition?.manager?.container
+    if (!container) return null
+    return {
+      scrollTop: Math.max(0, container.scrollTop),
+      scrollHeight: container.scrollHeight,
+      clientHeight: container.clientHeight,
+    }
+  }
+
+  function scrollVerticalTo(y: number) {
+    markProgrammaticScroll()
+    if (usesWindowScroll()) {
+      const root = document.scrollingElement || document.documentElement
+      const clientHeight = window.innerHeight || root.clientHeight || 0
+      const maxTop = Math.max(0, root.scrollHeight - clientHeight)
+      window.scrollTo(0, Math.max(0, Math.min(maxTop, Math.round(y))))
+      return
+    }
+    const manager = rendition?.manager
+    const container = manager?.container
+    if (!manager || !container) return
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight)
+    const nextTop = Math.max(0, Math.min(maxTop, Math.round(y)))
+    if (typeof manager.scrollTo === 'function') manager.scrollTo(0, nextTop, true)
+    else container.scrollTop = nextTop
+  }
+
   function expandActiveViews() {
     rendition?.manager?.views?.forEach(view => {
       if (view.contents) view.expand()
@@ -232,11 +312,17 @@ export function useEpubReader({
 
   function captureVisibleAnchor(): VisibleReadingAnchor | null {
     if (canSnapEpubOffset(rendition?.manager)) {
-      const found = findVisibleAnchor(host.value, activeContents(), formatter, isScrolledFlow())
+      const renderedScrolled = isRenderedScrolledFlow()
+      const found = findVisibleAnchor(host.value, activeContents(), formatter, renderedScrolled, visibleTopInset(renderedScrolled))
       if (found) return found
     }
     const fallbackCfi = anchor || lastLocation?.start.cfi || ''
     return fallbackCfi ? { cfi: fallbackCfi, viewportOffsetY: 0 } : null
+  }
+
+  function pinCurrentAnchor() {
+    if (!rendition || !ready.value || turning.value) return
+    pinnedAnchor ??= captureVisibleAnchor()
   }
 
   function clearPinnedAnchor() {
@@ -259,32 +345,34 @@ export function useEpubReader({
     }, 350)
   }
 
-  function snapManagerToOffset(offset: { left: number; top: number }, viewportOffsetY = 0) {
+  function snapManagerToOffset(offset: { left: number; top: number }, viewportOffsetY = 0, frameElement?: Element | null) {
     const manager = rendition?.manager
     const container = manager?.container
     if (!manager || !container) return false
     if (!canSnapEpubOffset(manager)) return false
-    programmaticScroll = true
-    try {
-      if (manager.settings.axis === 'vertical') {
-        const maxTop = Math.max(0, container.scrollHeight - container.clientHeight)
-        manager.scrollTo(0, Math.max(0, Math.min(maxTop, Math.round(offset.top - viewportOffsetY))), true)
+    if (manager.settings.axis === 'vertical') {
+      if (usesWindowScroll()) {
+        const frameTop = frameElement
+          ? frameElement.getBoundingClientRect().top + (window.scrollY || 0)
+          : (host.value ? host.value.getBoundingClientRect().top + (window.scrollY || 0) : 0)
+        scrollVerticalTo(frameTop + offset.top - visibleTopInset() - viewportOffsetY)
         return true
       }
-      const delta = manager.layout?.delta || container.clientWidth
-      const nextLeft = resolveEpubHorizontalScrollOffset(offset.left, delta, container, !isScrolledFlow())
-      if (nextLeft === null) return false
-      manager.scrollTo(nextLeft, 0, true)
+      scrollVerticalTo(offset.top - viewportOffsetY)
       return true
-    } finally {
-      queueMicrotask(() => { programmaticScroll = false })
     }
+    markProgrammaticScroll()
+    const delta = manager.layout?.delta || container.clientWidth
+    const nextLeft = resolveEpubHorizontalScrollOffset(offset.left, delta, container, !isScrolledFlow())
+    if (nextLeft === null) return false
+    manager.scrollTo(nextLeft, 0, true)
+    return true
   }
 
   function snapManagerToAnchor(target: VisibleReadingAnchor) {
     for (const contents of activeContents()) {
       const offset = measureCfiOffsetInContents(contents, target.cfi, formatter)
-      if (offset) return snapManagerToOffset(offset, target.viewportOffsetY)
+      if (offset) return snapManagerToOffset(offset, target.viewportOffsetY, contents.window.frameElement)
     }
     return false
   }
@@ -308,7 +396,7 @@ export function useEpubReader({
   const nextChapterLabel = computed(() => {
     const next = chapter.value?.next
     const label = next && flatToc.value.find(entry => entry.href.split('#')[0] === next)?.label.trim()
-    return label ? '下一章：' + label : '前往下一章'
+    return label ? `下一章 · ${label}` : '下一章'
   })
 
   async function ensureReaderFont(fontKey: ReaderFontKey, isCurrent: () => boolean) {
@@ -346,7 +434,7 @@ export function useEpubReader({
   function saveLocation(location: ReaderLocation) {
     if (!file.value || file.value.format !== 'epub') return
     anchor = canSnapEpubOffset(rendition?.manager)
-      ? findVisibleCfi(host.value, activeContents(), formatter, isScrolledFlow(), location.start.cfi)
+      ? findVisibleCfi(host.value, activeContents(), formatter, isScrolledFlow(), location.start.cfi, visibleTopInset())
       : location.start.cfi
     writeStorage(storageKeys.epubPosition(file.value.id), anchor)
   }
@@ -372,28 +460,29 @@ export function useEpubReader({
   }
 
   function updateScrollState(detectDirection = false) {
-    const container = rendition?.manager?.container
-    if (!isScrolledFlow() || !container) return
-    const top = Math.max(0, container.scrollTop)
-    const progress = scrollProgress(container)
+    const metrics = readScrollMetrics()
+    if (!isScrolledFlow() || !metrics) return
+    const maxScroll = Math.max(0, metrics.scrollHeight - metrics.clientHeight)
+    const top = Math.min(maxScroll, Math.max(0, metrics.scrollTop))
+    const progress = scrollProgress({ scrollHeight: metrics.scrollHeight, clientHeight: metrics.clientHeight, scrollTop: top })
     chapterProgress.value = progress
     if (detectDirection && ready.value && !reflowing.value && !turning.value) {
       const scrollAdvance = top - lastTrackedScrollTop
       lastTrackedScrollTop = top
-      const isIncremental = scrollAdvance > 0 && scrollAdvance <= Math.max(container.clientHeight * 2.5, 1600)
+      const isIncremental = scrollAdvance > 0 && scrollAdvance <= Math.max(metrics.clientHeight * 2.5, 1600)
       trackSectionChars(currentSection.value, progress, isIncremental)
       const delta = top - lastScrollTop
-      if (top > 40 && delta > 18) {
-        onScrollDirection?.('down')
+      if (top > 48 && delta > 24) {
+        onEnterImmersive?.()
         lastScrollTop = top
-      } else if (top <= 16 || delta < -32) {
-        onScrollDirection?.('up')
+      } else if (delta < -12 && (top <= 4 || top < maxScroll - 96)) {
+        // 上滑或回到顶部只更新基准，保持当前沉浸状态，不自动弹出工具栏。
         lastScrollTop = top
       }
     } else {
       lastScrollTop = top
       lastTrackedScrollTop = top
-      const initialProgress = container.scrollHeight <= container.clientHeight ? 0 : progress
+      const initialProgress = metrics.scrollHeight <= metrics.clientHeight ? 0 : progress
       trackSectionChars(currentSection.value, initialProgress, false)
     }
   }
@@ -403,8 +492,14 @@ export function useEpubReader({
     scrollSaveTimer = undefined
     if (!file.value || file.value.format !== 'epub' || !ready.value || reflowing.value || turning.value) return
     if (!isScrolledFlow()) return
+    if (pinnedAnchor) {
+      visibleCfi.value = pinnedAnchor.cfi
+      anchor = pinnedAnchor.cfi
+      writeStorage(storageKeys.epubPosition(file.value.id), anchor)
+      return
+    }
     const found = canSnapEpubOffset(rendition?.manager)
-      ? findVisibleAnchor(host.value, activeContents(), formatter, true)
+      ? findVisibleAnchor(host.value, activeContents(), formatter, true, visibleTopInset())
       : null
     const nextCfi = found?.cfi || lastLocation?.start.cfi || ''
     if (!nextCfi) return
@@ -424,6 +519,8 @@ export function useEpubReader({
         updateScrollState(false)
         return
       }
+      onActivity()
+      if (annotation.value) annotation.value = null
       if (ready.value && !reflowing.value && !turning.value) {
         clearPinnedAnchor()
         updateScrollState(true)
@@ -443,6 +540,33 @@ export function useEpubReader({
     }
   }
 
+  function currentPaginatedSpread() {
+    const manager = rendition?.manager
+    const container = manager?.container
+    if (!manager || !container || isScrolledFlow() || !canSnapEpubOffset(manager) || manager.settings.axis !== 'horizontal') {
+      return null
+    }
+    return resolveEpubPaginatedSpread(container, manager.layout)
+  }
+
+  function stepPaginatedHorizontal(direction: 'next' | 'prev') {
+    const manager = rendition?.manager
+    const container = manager?.container
+    const spread = currentPaginatedSpread()
+    if (!manager || !container || !spread) return false
+    if (direction === 'next') {
+      if (spread.spreadIndex + 1 >= spread.totalSpreads) return false
+      manager.scrollTo(Math.min(spread.maxLeft, (spread.spreadIndex + 1) * spread.delta), 0, true)
+      return true
+    }
+    if (spread.spreadIndex <= 0) {
+      if (container.scrollLeft > 0) manager.scrollTo(0, 0, true)
+      return false
+    }
+    manager.scrollTo((spread.spreadIndex - 1) * spread.delta, 0, true)
+    return true
+  }
+
   function updateLocation(location: ReaderLocation, allowCount = false) {
     lastLocation = location
     const { start, end } = location
@@ -454,11 +578,15 @@ export function useEpubReader({
       atEnd.value = !chapter.value.next
       position.value = chapter.value.position
     } else {
-      chapterProgress.value = safeChapterProgress(end.displayed.page, start.displayed.total)
-      trackSectionChars(currentSection.value, paginatedReadProgress(location), allowCount)
-      position.value = formatEpubPageRange(start.displayed.page, end.displayed.page, end.index === start.index, doublePage.value)
-      atStart.value = location.atStart
-      atEnd.value = location.atEnd
+      const spread = start.index === end.index ? currentPaginatedSpread() : null
+      const startPage = spread ? spread.startPage : start.displayed.page
+      const endPage = spread ? spread.endPage : end.displayed.page
+      const totalPages = spread ? spread.totalPages : start.displayed.total
+      chapterProgress.value = safeChapterProgress(endPage, totalPages)
+      trackSectionChars(currentSection.value, safeChapterProgress(Math.max(0, startPage - 1), totalPages), allowCount)
+      position.value = formatEpubPageRange(startPage, endPage, end.index === start.index, doublePage.value)
+      atStart.value = spread && chapter.value ? (!chapter.value.prev && startPage <= 1) : location.atStart
+      atEnd.value = spread && chapter.value ? (!chapter.value.next && endPage >= totalPages) : location.atEnd
     }
     syncVisibleFocusables()
     updateScrollState(false)
@@ -497,8 +625,7 @@ export function useEpubReader({
 
   const containerBinding = createEpubContainerBinding(handleContainerScroll)
   function bindContainer(container?: HTMLElement) {
-    containerBinding.bind(container)
-    scrollContainer.value = isScrolledFlow() ? container : undefined
+    containerBinding.bind(usesWindowScroll() ? window : container)
   }
 
   function scheduleViewportLayout() {
@@ -566,15 +693,21 @@ export function useEpubReader({
       await active.q.enqueue(() => {})
       if (!isCurrent() || layoutDirty || !host.value) return
       const hostWidth = host.value.clientWidth
-      const hostHeight = host.value.clientHeight
+      const hostHeight = isScrolledFlow()
+        ? Math.max(host.value.clientHeight, typeof window !== 'undefined' ? (window.innerHeight || 0) : 0)
+        : host.value.clientHeight
       const flowChanged = active.settings.flow !== preferences.value.flow
       const spread = doublePage.value ? 'auto' : 'none'
       const spreadChanged = active.settings.spread !== spread
-      const sizeChanged = hostWidth !== lastRenderedWidth || hostHeight !== lastRenderedHeight
+      const sizeChanged = hostWidth !== lastRenderedWidth || (!isScrolledFlow() && hostHeight !== lastRenderedHeight)
       const manager = active.manager
       if (manager) manager.settings.gap = currentColumnGap()
 
       if (flowChanged) {
+        if (!isScrolledFlow() && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          markProgrammaticScroll()
+          window.scrollTo(0, 0)
+        }
         active.flow(preferences.value.flow)
         bindContainer(active.manager?.container)
         if (preferences.value.flow === 'paginated') active.spread(spread, 1)
@@ -595,11 +728,21 @@ export function useEpubReader({
       }
 
       if (!isCurrent() || layoutDirty) return
+      // active.flow / active.resize 会重建 iframe，必须在定位前确保新文档已应用最终字体与排版样式。
+      if (flowChanged || sizeChanged) {
+        for (const contents of activeContents()) syncEpubFontFace(contents.document, preferences.value.font, face ?? undefined)
+        applyTypography()
+        await Promise.all(activeContents().map(async contents => {
+          if (face) await contents.document.fonts.load(`${preferences.value.fontSize}px "${face.family}"`).catch(() => {})
+          await contents.document.fonts.ready
+        }))
+        if (!isCurrent() || layoutDirty) return
+      }
       lastRenderedWidth = hostWidth
       lastRenderedHeight = hostHeight
 
       const snapTarget: VisibleReadingAnchor | null = target
-        ? { cfi: target, viewportOffsetY: flowChanged ? 0 : (savedAnchor?.viewportOffsetY || 0) }
+        ? { cfi: target, viewportOffsetY: isScrolledFlow() ? (savedAnchor?.viewportOffsetY ?? 0) : 0 }
         : null
       let snapSucceeded = false
       let displayedFallback = false
@@ -610,16 +753,23 @@ export function useEpubReader({
           await active.display(snapTarget.cfi)
           displayedFallback = true
           if (!isCurrent() || layoutDirty) return
+          for (const contents of activeContents()) syncEpubFontFace(contents.document, preferences.value.font, face ?? undefined)
+          applyTypography()
           expandActiveViews()
           snapSucceeded = snapManagerToAnchor(snapTarget)
         }
       }
       await active.reportLocation()
       if (!isCurrent() || layoutDirty) return
+      if (snapTarget && isScrolledFlow()) {
+        expandActiveViews()
+        snapManagerToAnchor(snapTarget)
+      }
       const currentLoc = active.currentLocation()
       if (currentLoc?.start) updateLocation(currentLoc)
       const measurementUnavailable = !canSnapEpubOffset(active.manager) || activeContents().length === 0
       if (savedAnchor && (snapSucceeded || (displayedFallback && measurementUnavailable)) && file.value?.format === 'epub') {
+        visibleCfi.value = savedAnchor.cfi
         anchor = savedAnchor.cfi
         writeStorage(storageKeys.epubPosition(file.value.id), anchor)
       } else if (lastLocation) {
@@ -675,7 +825,7 @@ export function useEpubReader({
       hasSelection: () => Boolean(contents.window.getSelection()?.toString()),
       getFlow: () => preferences.value.flow,
       hasOpenPanel: () => Boolean(hasOpenPanel?.()),
-      onTurn: direction => { void turn(direction) },
+      onTurn: direction => { onEnterImmersive?.(); void turn(direction) },
       onToggleChrome,
     })
     formatter.format(contents, preferences.value)
@@ -691,15 +841,18 @@ export function useEpubReader({
     onLayoutSettled()
     cancelAnimationFrame(typographyFrame)
     typographyFrame = 0
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(programmaticScrollFrame)
+    programmaticScrollFrame = 0
     clearTimeout(structuralTimer)
     clearTimeout(scrollSaveTimer)
     scrollSaveTimer = undefined
+    clearTimeout(programmaticScrollTimer)
+    programmaticScrollTimer = undefined
     programmaticScroll = false
     clearPinnedAnchor()
     layoutRunningVersion = 0
     layoutDirty = false
     containerBinding.unbind()
-    scrollContainer.value = undefined
     sectionIndex.value = undefined
     hostSurfaceCleanup?.()
     hostSurfaceCleanup = undefined
@@ -777,7 +930,9 @@ export function useEpubReader({
       await openLocalEpub(book, currentFile.blob)
       if (!isCurrentBook() || !host.value) return
       lastRenderedWidth = host.value.clientWidth
-      lastRenderedHeight = host.value.clientHeight
+      lastRenderedHeight = isScrolledFlow()
+        ? Math.max(host.value.clientHeight, typeof window !== 'undefined' ? (window.innerHeight || 0) : 0)
+        : host.value.clientHeight
       rendition = book.renderTo(host.value, {
         // 由阅读器统一在重排前锁定锚点，避免 epub.js 的窗口监听抢先清空视图。
         width: lastRenderedWidth,
@@ -806,6 +961,7 @@ export function useEpubReader({
         await rendition.display(saved || undefined)
         if (!isCurrentBook()) return
         if (saved) {
+          applyTypography()
           expandActiveViews()
           snapManagerToAnchor({ cfi: saved, viewportOffsetY: 0 })
           await rendition.reportLocation()
@@ -823,13 +979,18 @@ export function useEpubReader({
           getBook: () => book,
           getFlow: () => preferences.value.flow,
           hasOpenPanel: () => Boolean(hasOpenPanel?.()),
-          onTurn: direction => { void turn(direction) },
+          onTurn: direction => { onEnterImmersive?.(); void turn(direction) },
           onToggleChrome,
           linkHandlers,
         })
       }
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
       if (!isCurrentBook()) return
+      if (saved && isScrolledFlow()) {
+        applyTypography()
+        expandActiveViews()
+        snapManagerToAnchor({ cfi: saved, viewportOffsetY: 0 })
+      }
       const navigation = await book.loaded.navigation
       if (!isCurrentBook()) return
       const normalizedToc = normalizeEpubNavigation(
@@ -845,7 +1006,7 @@ export function useEpubReader({
       if (!isCurrentBook()) return
       updateScrollState()
       if (lastLocation) saveLocation(lastLocation)
-      if (host.value.clientWidth !== lastRenderedWidth || host.value.clientHeight !== lastRenderedHeight) scheduleLayout()
+      if (host.value.clientWidth !== lastRenderedWidth || (!isScrolledFlow() && host.value.clientHeight !== lastRenderedHeight)) scheduleLayout()
     } catch (cause) {
       if (isCurrentBook()) {
         error.value = `无法打开：${cause instanceof Error ? cause.message : '格式解析失败'}。可返回书架下载原文件。`
@@ -860,7 +1021,7 @@ export function useEpubReader({
     if (hash === -1 || !canSnapEpubOffset(rendition?.manager)) return false
     for (const contents of activeContents()) {
       const offset = measureFragmentOffsetInContents(contents, href.slice(hash + 1))
-      if (offset) return snapManagerToOffset(offset)
+      if (offset) return snapManagerToOffset(offset, 0, contents.window.frameElement)
     }
     return false
   }
@@ -885,12 +1046,14 @@ export function useEpubReader({
       if ('href' in target) {
         await active.display(target.href)
         if (!isCurrent()) return false
-        if (isScrolledFlow() && !target.href.includes('#') && active.manager?.container) {
-          active.manager.container.scrollTop = 0
+        if (isScrolledFlow() && !target.href.includes('#')) {
+          scrollVerticalTo(0)
           lastScrollTop = 0
           lastTrackedScrollTop = 0
         }
         if (snapFragment(target.href)) await active.reportLocation()
+      } else if (stepPaginatedHorizontal(target.direction)) {
+        await active.reportLocation()
       } else {
         await active[target.direction]()
       }
@@ -958,7 +1121,6 @@ export function useEpubReader({
     turning,
     atStart,
     atEnd,
-    scrollContainer,
     currentChapterLabel,
     nextChapterLabel,
     position,
@@ -968,6 +1130,7 @@ export function useEpubReader({
     annotation,
     navigate,
     turn,
+    pinCurrentAnchor,
     scheduleLayout,
     scheduleViewportLayout,
     clearAnnotation,

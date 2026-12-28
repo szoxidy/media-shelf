@@ -22,9 +22,10 @@ export function useReaderMotion(element: () => HTMLElement | undefined) {
       await update()
       fade?.cancel()
       if (current !== version) return
+      // epub.js 按实时 getBoundingClientRect() 计算分页栏号，缩放动画会使位移小于整栏宽而错页。
       active = element()?.animate([
-        { opacity: .12, transform: 'scale(.985)' }, { opacity: 1, transform: 'none' },
-      ], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' })
+        { opacity: .12 }, { opacity: 1 },
+      ], { duration: 220, easing: 'ease-out' })
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === 'AbortError')) throw cause
     } finally { fade?.cancel() }

@@ -98,7 +98,7 @@ async function saveBookInfo(patch: Partial<MediaItem>) {
   if (!edition) return
   infoError.value = ''
   try {
-    await updateMetadata(edition.book, { ...patch, tags: patch.tags || [] })
+    await updateMetadata(edition.book, patch)
     if (editingBookId.value === edition.book.id) editingBookId.value = null
   } catch (cause) {
     infoError.value = cause instanceof Error ? cause.message : '信息保存失败，请重试。'

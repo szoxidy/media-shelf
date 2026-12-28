@@ -392,3 +392,54 @@ test('关联自建书目的旧版电子书在重新识别与后台补全后不�
   assert.equal(reextracted.metadata?.manualFields, undefined)
   checkConsistent(await getPrivateBook(item.id), true)
 })
+
+test('按字段差异更新关联公开书目：仅改简介不污染其他字段，主动改为内嵌书名立即生效，空提交不写库', async t => {
+  const prevDOMParser = globalThis.DOMParser
+  globalThis.DOMParser = XmlDOMParser
+  t.after(() => { globalThis.DOMParser = prevDOMParser })
+
+  const publicBook = {
+    id: 'public-courage',
+    kind: 'book' as const,
+    status: 'unmarked' as const,
+    title: '被讨厌的勇气',
+    creator: '岸见一郎、古贺史健',
+    year: '2015',
+    summary: '公开目录简介',
+    tags: ['心理学', '关系与沟通'],
+  }
+  const file = await buildEpubFile('courage-diff.epub', {
+    title: 'Embedded',
+    creator: 'EmbeddedAuthor',
+    publisher: 'EmbeddedPub',
+    description: 'EmbeddedSummary',
+  })
+  const { item } = await importPrivateBook(file, publicBook.id)
+  const catalog = createBookCatalog([publicBook])
+
+  // 1) 仅修改 summary：manualFields 只有 summary，其余字段不误标，各入口书名仍为公开书名
+  await updatePrivateBookMetadata(item.id, { summary: '我的自定义简介' })
+  const afterSummary = (await getPrivateBook(item.id))!
+  assert.deepEqual(afterSummary.metadata?.manualFields, ['summary'])
+  assert.equal(catalog.describe(afterSummary).title, '被讨厌的勇气')
+  assert.equal(mergeShelfCollection([publicBook], [], [afterSummary], {}, b => catalog.describe(b as typeof afterSummary)).items[0].summary, '我的自定义简介')
+
+  // 2) 主动将书名改回与 EPUB 内嵌标题相同的 "Embedded"：仍记入 manualFields 且覆盖公开书名
+  await updatePrivateBookMetadata(item.id, { title: 'Embedded' })
+  const afterTitle = (await getPrivateBook(item.id))!
+  assert.deepEqual(afterTitle.metadata?.manualFields?.slice().sort(), ['summary', 'title'])
+  assert.equal(catalog.describe(afterTitle).title, 'Embedded')
+  assert.equal(mergeShelfCollection([publicBook], [], [afterTitle], {}, b => catalog.describe(b as typeof afterTitle)).items[0].title, 'Embedded')
+
+  // 3) 显式清空 summary：仅移除 summary，保留 title 手改标记与原件完整性
+  await updatePrivateBookMetadata(item.id, { summary: undefined })
+  const afterClear = (await getPrivateBook(item.id))!
+  assert.deepEqual(afterClear.metadata?.manualFields, ['title'])
+  assert.equal(afterClear.blob.size, file.size)
+
+  // 4) 空提交不改变已有字段和 manualFields
+  await updatePrivateBookMetadata(item.id, {})
+  const afterNoop = (await getPrivateBook(item.id))!
+  assert.deepEqual(afterNoop.metadata?.manualFields, ['title'])
+  assert.equal(catalog.describe(afterNoop).title, 'Embedded')
+})
