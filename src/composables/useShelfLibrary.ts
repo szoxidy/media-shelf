@@ -8,6 +8,7 @@ import type { MediaItem, PersonalRecord, UserEntryDraft } from '../domain/librar
 import { deletePersonalRecord, listPersonalRecords, savePersonalRecord } from '../storage/personal-records.ts'
 import { backfillPrivateBookMetadata, importPrivateBooks, listPrivateBookMetadata, reextractPrivateBookMetadata, updatePrivateBookMetadata } from '../storage/private-books.ts'
 import { deleteUserEntry, listUserEntries, saveUserEntry } from '../storage/user-entries.ts'
+import { SHELF_SYNCED_EVENT } from './useShelfSync.ts'
 import type { ToastTone } from './useToast.ts'
 
 export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string, tone?: ToastTone) => void) {
@@ -222,7 +223,7 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string, 
     }
   }
 
-  onMounted(async () => {
+  async function reloadLibrary(runBackfill: boolean) {
     const [recordsResult, entriesResult, booksResult] = await Promise.allSettled([
       listPersonalRecords(),
       listUserEntries(),
@@ -245,19 +246,31 @@ export function useShelfLibrary(demo: Ref<boolean>, onNotice: (message: string, 
     }
     if (booksResult.status === 'fulfilled') {
       privateBooks.value = booksResult.value
-      void backfillPrivateBookMetadata(booksResult.value, updated => {
-        if (!active) return
-        privateBooks.value = privateBooks.value.map(book => book.id === updated.id ? updated : book)
-      })
+      if (runBackfill) {
+        void backfillPrivateBookMetadata(booksResult.value, updated => {
+          if (!active) return
+          privateBooks.value = privateBooks.value.map(book => book.id === updated.id ? updated : book)
+        })
+      }
     } else {
       errors.push(booksResult.reason instanceof Error ? booksResult.reason.message : '本机电子书读取失败')
     }
     loaded.value = true
     if (errors.length) onNotice(errors[0], 'error')
+  }
+
+  function handleSynced() {
+    void reloadLibrary(false)
+  }
+
+  onMounted(async () => {
+    if (typeof window !== 'undefined') window.addEventListener(SHELF_SYNCED_EVENT, handleSynced)
+    await reloadLibrary(true)
   })
 
   onBeforeUnmount(() => {
     active = false
+    if (typeof window !== 'undefined') window.removeEventListener(SHELF_SYNCED_EVENT, handleSynced)
   })
 
   return {

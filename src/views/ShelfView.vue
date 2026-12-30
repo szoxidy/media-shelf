@@ -8,7 +8,7 @@ import { useShelfLibrary } from '../composables/useShelfLibrary.ts'
 import { useToast } from '../composables/useToast.ts'
 import {
   Compass, BookMarked, BookText, ChartNoAxesColumn, Clapperboard, Tv, NotebookPen, PanelLeft, PanelLeftClose,
-  Search, LayoutGrid, List, Sun, Moon, Upload, Ellipsis, LibraryBig,
+  Search, LayoutGrid, List, Sun, Moon, Upload, Ellipsis, LibraryBig, Cloud,
   Brain, Users, Orbit, Info, Plus,
   ArrowUpRight, ArrowDownWideNarrow, ArrowLeft, ChevronRight, RotateCcw, FlaskConical,
 } from '@lucide/vue'
@@ -20,6 +20,7 @@ import BaseDialog from '../components/BaseDialog.vue'
 import MediaDetail from '../components/MediaDetail.vue'
 import FileDropOverlay from '../components/FileDropOverlay.vue'
 import ReviewText from '../components/ReviewText.vue'
+import SyncDialog from '../components/SyncDialog.vue'
 import { isMediaKind, kindLabels, shelfStatuses, statusLabel } from '../domain/library.ts'
 import type { MediaItem, MediaKind, ShelfStatus } from '../domain/library.ts'
 import {
@@ -48,6 +49,7 @@ const {
 const searchText = computed({ get: () => filters.value.query, set: query => { void update({ query }) } })
 const selectedId = ref<string | null>(null)
 const aboutOpen = ref(false)
+const syncOpen = ref(false)
 const addOpen = ref(false)
 const addError = ref('')
 const entryDraft = ref({
@@ -154,6 +156,10 @@ function openAddDialog() {
   const defaultKind = isMediaKind(filters.value.kind) ? filters.value.kind : 'book'
   entryDraft.value = { kind: defaultKind, title: '', subtitle: '', creator: '', publisher: '', year: '', status: 'unmarked', tags: '', cover: '', summary: '' }
   addOpen.value = true
+}
+function openSyncDialog() {
+  toolsPanel.value?.hidePopover?.()
+  syncOpen.value = true
 }
 function pickCoverFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -325,6 +331,7 @@ onBeforeUnmount(() => {
           <div id="shelf-tools" ref="toolsPanel" popover class="tools-menu">
             <button v-if="!demoMode" @click="openAddDialog"><Plus :size="18" /><span>添加书影音</span></button>
             <button @click="openPrivate()"><Upload :size="18" /><span>导入电子书</span></button>
+            <button @click="openSyncDialog"><Cloud :size="18" /><span>备份与同步</span></button>
             <button v-if="archivedRecords.length" @click="archiveOpen = true; toolsPanel?.hidePopover()"><NotebookPen :size="18" /><span>旧版收藏记录</span></button>
             <button @click="aboutOpen = true; toolsPanel?.hidePopover()"><Info :size="18" /><span>关于</span></button>
           </div>
@@ -454,6 +461,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </BaseDialog>
+    <SyncDialog :open="syncOpen" @close="syncOpen = false" />
     <AppToast :message="importing ? importStatus : toast" :busy="importing" :tone="toastTone" :nonce="toastNonce" />
     <FileDropOverlay :open="isDragging && !demoMode" />
   </div>
