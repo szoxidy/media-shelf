@@ -32,6 +32,12 @@ export function useTheme() {
     initialized = true
     const saved = readStorage(storageKeys.theme)
     applyTheme(saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
+    if (typeof window !== 'undefined') {
+      window.addEventListener('shelf:synced', () => {
+        const next = readStorage(storageKeys.theme)
+        if (next === 'dark' || next === 'light') applyTheme(next === 'dark')
+      })
+    }
   }
   function toggleTheme() {
     applyTheme(!dark.value)

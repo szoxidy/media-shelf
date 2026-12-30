@@ -32,6 +32,7 @@ import { listPrivateBookMetadata } from '../storage/private-books.ts'
 import { listReadingDays } from '../storage/reading-log.ts'
 import { listUserEntries } from '../storage/user-entries.ts'
 import { notePosition } from '../domain/reader-notes.ts'
+import { SHELF_SYNCED_EVENT } from '../composables/useShelfSync.ts'
 
 const router = useRouter()
 function read(bookId: string) { void router.push({ name: 'reader', params: { bookId } }) }
@@ -181,6 +182,27 @@ async function moveDay(event: KeyboardEvent, day: string) {
   await nextTick()
   dayButton(next)?.focus()
 }
+async function loadReadingData() {
+  error.value = ''
+  try {
+    const [records, files, entries] = await Promise.all([
+      listReadingDays(),
+      listPrivateBookMetadata(),
+      listUserEntries().catch(() => []),
+    ])
+    if (!active) return
+    const catalog = createBookCatalog(publicItems, entries)
+    editions.value = new Map(files.map(book => [book.id, catalog.describe(book)]))
+    days.value = records
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : '阅读记录暂时无法读取'
+  }
+}
+
+function handleSynced() {
+  void loadReadingData()
+}
+
 onMounted(async () => {
   if (calendar.value) monthsPerPeriod.value = monthsPerCalendarPeriod(calendar.value.clientWidth)
   calendarObserver = new ResizeObserver(entries => {
@@ -201,21 +223,9 @@ onMounted(async () => {
   document.addEventListener('visibilitychange', refreshToday)
   window.addEventListener('pointerdown', onWindowPointerDown)
   window.addEventListener('keydown', onWindowKeydown)
+  window.addEventListener(SHELF_SYNCED_EVENT, handleSynced)
   refreshToday()
-  error.value = ''
-  try {
-    const [records, files, entries] = await Promise.all([
-      listReadingDays(),
-      listPrivateBookMetadata(),
-      listUserEntries().catch(() => []),
-    ])
-    if (!active) return
-    const catalog = createBookCatalog(publicItems, entries)
-    editions.value = new Map(files.map(book => [book.id, catalog.describe(book)]))
-    days.value = records
-  } catch (cause) {
-    if (active) error.value = cause instanceof Error ? cause.message : '阅读记录暂时无法读取'
-  }
+  await loadReadingData()
 })
 onBeforeUnmount(() => {
   active = false
@@ -230,6 +240,7 @@ onBeforeUnmount(() => {
   clearTimeout(midnightTimer)
   window.removeEventListener('pointerdown', onWindowPointerDown)
   window.removeEventListener('keydown', onWindowKeydown)
+  window.removeEventListener(SHELF_SYNCED_EVENT, handleSynced)
 })
 </script>
 
