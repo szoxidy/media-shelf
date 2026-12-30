@@ -211,6 +211,14 @@ test('parseSyncSnapshot 严格拦截格式错误、版本不符、不安全链�
       blob: 'should-not-exist',
     }],
   })), /不应包含电子书原件/)
+  const parsedMobi = parseSyncSnapshot(JSON.stringify({
+    ...emptySnapshot(),
+    books: [{
+      id: 'b-mobi', filename: 'a.azw3', format: 'mobi', size: 2048,
+      addedAt: '2026-12-30T00:00:00.000Z', entryId: null, trashed: false,
+    }],
+  }))
+  assert.equal(parsedMobi.books[0].format, 'mobi')
   assert.throws(() => parseSyncSnapshot(JSON.stringify({ ...emptySnapshot(), theme: 'neon' })), /主题设置无效/)
   assert.throws(() => parseSyncSnapshot(JSON.stringify({ ...emptySnapshot(), preferences: '[]' })), /排版偏好/)
   assert.throws(() => parseSyncSnapshot('x'.repeat(MAX_SNAPSHOT_BYTES + 1)), /超出大小上限/)

@@ -278,7 +278,7 @@ function parseSyncBook(raw: unknown, index: number): SyncBookMetadata {
   if (Object.hasOwn(raw, 'blob') && raw.blob !== undefined) return fail('备份不应包含电子书原件数据')
   if (typeof raw.id !== 'string' || !raw.id.trim()) return fail('缺少有效 id')
   if (typeof raw.filename !== 'string' || !raw.filename.trim()) return fail('缺少文件名')
-  if (raw.format !== 'epub' && raw.format !== 'pdf') return fail('格式不支持')
+  if (raw.format !== 'epub' && raw.format !== 'mobi' && raw.format !== 'pdf') return fail('格式不支持')
   if (!isNonNegativeFinite(raw.size)) return fail('文件大小无效')
   if (!isValidIsoTimestamp(raw.addedAt)) return fail('添加时间无效')
   if (raw.entryId !== null && typeof raw.entryId !== 'string') return fail('entryId 无效')
