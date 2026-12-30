@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
+import { DOMParser as XmlDOMParser } from '@xmldom/xmldom'
 import 'fake-indexeddb/auto'
 import {
   backfillPrivateBookMetadata,
@@ -14,27 +14,13 @@ import {
 import { openDatabase, runStoreRequest, runStoreTransaction } from '../src/storage/database.ts'
 import { createUserEntry, mergeShelfCollection } from '../src/domain/library.ts'
 import { createBookCatalog } from '../src/domain/book-display.ts'
-
-const rootRequire = createRequire(import.meta.url)
-const epubRequire = createRequire(rootRequire.resolve('epubjs/package.json'))
-const JSZip = epubRequire('jszip')
-const { DOMParser: XmlDOMParser } = epubRequire('@xmldom/xmldom') as { DOMParser: typeof DOMParser }
+import { createTestEpubBytes } from './helpers/ebook-fixtures.ts'
 
 async function buildEpubFile(
   filename: string,
   meta: { title: string; creator: string; publisher?: string; description?: string },
 ) {
-  const zip = new JSZip()
-  zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' })
-  zip.file(
-    'META-INF/container.xml',
-    '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
-  )
-  zip.file(
-    'content.opf',
-    `<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${meta.title}</dc:title><dc:creator>${meta.creator}</dc:creator>${meta.publisher ? `<dc:publisher>${meta.publisher}</dc:publisher>` : ''}${meta.description ? `<dc:description>${meta.description}</dc:description>` : ''}</metadata><manifest/><spine/></package>`,
-  )
-  const buffer = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })
+  const buffer = createTestEpubBytes(meta)
   return new File([buffer], filename, { type: 'application/epub+zip' })
 }
 

@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-const ebookExtensions = new Set(['epub', 'pdf'])
+const ebookExtensions = new Set(['epub', 'pdf', 'mobi', 'azw', 'azw3'])
 
 export function isFileDrag(event: DragEvent) {
   return event.dataTransfer?.types.includes('Files') === true

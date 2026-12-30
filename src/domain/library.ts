@@ -1,4 +1,4 @@
-import type { PrivateBookMetadata } from './ebook-file.ts'
+import type { EbookFormat, PrivateBookMetadata } from './ebook-file.ts'
 
 export const kindLabels = { book: '书籍', movie: '电影', tv: '剧集' } as const
 export type MediaKind = keyof typeof kindLabels
@@ -87,7 +87,7 @@ export function normalizeMedia(data: unknown): MediaItem[] {
 export interface PrivateBookSummary {
   id: string
   filename: string
-  format: 'epub' | 'pdf'
+  format: EbookFormat
   trashed: boolean
   entryId: string | null
   metadata?: PrivateBookMetadata

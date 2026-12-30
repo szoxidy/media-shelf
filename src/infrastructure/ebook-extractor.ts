@@ -363,6 +363,41 @@ async function extractPdf(blob: Blob, filename: string): Promise<PrivateBookMeta
   }
 }
 
+function formatMobiAuthor(author: unknown): string | undefined {
+  if (typeof author === 'string') return author.trim() || undefined
+  if (!Array.isArray(author)) return undefined
+  const names = author
+    .map(item => typeof item === 'string' ? item.trim() : typeof item === 'object' && item && 'name' in item && typeof item.name === 'string' ? item.name.trim() : '')
+    .filter(Boolean)
+  return names.length ? names.join(' / ') : undefined
+}
+
+async function extractMobi(blob: Blob, filename: string, strict = false): Promise<PrivateBookMetadata> {
+  const { extractMobiBookMetadata } = await import('./foliate-runtime.ts')
+  const { metadata, getCover } = await extractMobiBookMetadata(blob)
+  let cover: string | undefined
+  try {
+    const coverBlob = await getCover()
+    if (coverBlob && coverBlob.size > 0 && coverBlob.size <= MAX_COVER_IMAGE_BYTES) {
+      cover = await imageDataUrl(coverBlob)
+    }
+  } catch { /* Skip unreadable MOBI cover images without failing book metadata extraction. */ }
+  const title = typeof metadata.title === 'string' ? metadata.title.trim() || undefined : undefined
+  const publisher = typeof metadata.publisher === 'string' ? metadata.publisher.trim() || undefined : undefined
+  if (strict && !title && !metadata.author && !cover) {
+    throw Error('无法解析 MOBI / AZW3 内置信息，已保留原有信息。')
+  }
+  return mergeEbookMetadata(filename, {
+    title,
+    creator: formatMobiAuthor(metadata.author),
+    publisher,
+    year: normalizeYear(metadata.published),
+    summary: cleanDescription(metadata.description),
+    cover,
+    extractedVersion: ebookMetadataVersion,
+  })
+}
+
 export async function extractPrivateBookMetadata(
   blob: Blob,
   filename: string,
@@ -374,6 +409,7 @@ export async function extractPrivateBookMetadata(
   const fallback = mergeEbookMetadata(filename)
   try {
     if (format === 'pdf') return await extractPdf(blob, filename)
+    if (format === 'mobi') return await extractMobi(blob, filename, strict)
     return await extractEpub(bytes ? new Uint8Array(bytes) : blob, filename, strict)
   } catch (cause) {
     if (strict) {

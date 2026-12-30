@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronRight, Columns2, MoveHorizontal, MoveVertical, Palette, RotateCcw, ScrollText, Type, WandSparkles, X } from '@lucide/vue'
+import { isFoliateFormat } from '../../domain/ebook-file.ts'
+import type { EbookFormat } from '../../domain/ebook-file.ts'
 import { readerThemes } from '../../domain/reader-appearance.ts'
 import type { PageLayout } from '../../domain/reader-layout.ts'
 import { readerRanges } from '../../domain/reader-preferences.ts'
@@ -9,7 +11,7 @@ import ReaderSlider from './ReaderSlider.vue'
 
 defineProps<{
   open: boolean
-  format?: 'epub' | 'pdf'
+  format?: EbookFormat
   stageWidth: number
   preferences: ReaderPreferences
   lineHeightPercent: number
@@ -36,14 +38,14 @@ function patch(update: Partial<ReaderPreferences>) {
     <section v-if="open" class="reader-settings" aria-label="阅读设置">
       <div class="reader-panel-heading">
         <div class="reader-settings-tabs" role="tablist" aria-label="阅读设置分类">
-          <button v-if="format === 'epub'" id="reader-type-tab" role="tab" :aria-selected="tab === 'type'" aria-controls="reader-type-panel" @click="tab = 'type'"><Type :size="17" />排版</button>
+          <button v-if="isFoliateFormat(format)" id="reader-type-tab" role="tab" :aria-selected="tab === 'type'" aria-controls="reader-type-panel" @click="tab = 'type'"><Type :size="17" />排版</button>
           <button id="reader-theme-tab" role="tab" :aria-selected="tab === 'theme'" aria-controls="reader-theme-panel" @click="tab = 'theme'"><Palette :size="16" />外观</button>
         </div>
         <button class="icon-button" aria-label="重置阅读设置" title="重置" @click="emit('reset')"><RotateCcw :size="17" /></button>
         <button class="icon-button" aria-label="收起阅读设置" @click="emit('close')"><X :size="18" /></button>
       </div>
       <div class="reader-settings-scroll">
-        <div v-if="tab === 'type' && format === 'epub'" id="reader-type-panel" class="reader-type-panel" role="tabpanel" aria-labelledby="reader-type-tab">
+        <div v-if="tab === 'type' && isFoliateFormat(format)" id="reader-type-panel" class="reader-type-panel" role="tabpanel" aria-labelledby="reader-type-tab">
           <button class="reader-comfort" type="button" @click="emit('comfortable')"><WandSparkles :size="15" />舒适排版</button>
           <ReaderSlider :model-value="preferences.fontSize" class="reader-slider--full" label="字号" v-bind="readerRanges.fontSize" @update:model-value="patch({ fontSize: $event })">
             <template #start><span class="reader-size-small">A</span></template>
@@ -106,7 +108,7 @@ function patch(update: Partial<ReaderPreferences>) {
           <div class="reader-segments" role="group" aria-label="页面布局">
             <button :aria-pressed="preferences.pages === 'auto'" @click="emit('set-pages', 'auto')">自动</button>
             <button :aria-pressed="preferences.pages === 'single'" @click="emit('set-pages', 'single')">单页</button>
-            <button :aria-pressed="preferences.pages === 'double'" :disabled="stageWidth < 640 || (format === 'epub' && preferences.flow !== 'paginated')" @click="emit('set-pages', 'double')">双页</button>
+            <button :aria-pressed="preferences.pages === 'double'" :disabled="stageWidth < 640 || (isFoliateFormat(format) && preferences.flow !== 'paginated')" @click="emit('set-pages', 'double')">双页</button>
           </div>
         </div>
       </div>

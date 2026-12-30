@@ -1,6 +1,6 @@
 # 书页与光影 (`media-shelf`)
 
-一个纯静态的个人书影音收藏与浏览器本地 EPUB / PDF 阅读器，基于 Vue 3 + TypeScript + Vite 构建。公开展示书影音清单与随笔感想，私人电子书与阅读计时完全留在本地浏览器，无账号系统、无后台上传与第三方统计。
+一个纯静态的个人书影音收藏与浏览器本地 EPUB / MOBI / AZW3 / PDF 阅读器，基于 Vue 3 + TypeScript + Vite 构建。公开展示书影音清单与随笔感想，私人电子书与阅读计时完全留在本地浏览器，无账号系统、无后台上传与第三方统计。
 
 在线体验：[shelf.szoxidy.com](https://shelf.szoxidy.com/)
 
@@ -16,12 +16,12 @@
 - 兼容 `/?kind=notes&demo=1` 等查询链接，可一键切换示例数据体验完整交互，不污染真实收藏。
 
 ### 私人电子书架（`/#/library`）
-- 导入本机 EPUB / PDF（单文件上限 100 MB；MOBI 需先转换格式），按文件内容 SHA-256 去重并仅存入浏览器 IndexedDB。
+- 导入本机 `.epub` / `.mobi` / `.azw` / `.azw3`（含 KF8）/ `.pdf`（单文件上限 100 MB；加密 DRM 电子书明确提示拦截），按文件内容 SHA-256 去重并仅存入浏览器 IndexedDB。
 - 自动关联公开书目封面与元数据，同名书优先通过副标题、出版年份或原文件名区分不同版本。
 - 支持搜索书库、下载原件，以及移出书架与随时恢复。
 
 ### 本地阅读器（`/#/read/:bookId`）
-- **EPUB 阅读**：支持章节目录定位与进度显示、脚注浮层、6 种护眼配色与跟随系统、自动横屏双栏（宽度 `>= 760px`） / 单页 / 滚动阅读、移动端全页根滚动沉浸体验、触摸滑动翻页、一键“舒适排版”及字号 / 边距 / 行距（150%–210%）/ 字重 / 首行缩进微调。
+- **EPUB / MOBI / AZW3 阅读**：基于随仓精简托管的 [`foliate-js`](src/vendor/foliate-js/UPSTREAM.md)（MIT），支持章节目录定位与进度显示、脚注浮层、6 种护眼配色与跟随系统、自动横屏双栏（宽度 `>= 760px`） / 单页 / 滚动阅读、移动端全页根滚动沉浸体验、触摸滑动翻页、一键“舒适排版”及字号 / 边距 / 行距（150%–210%）/ 字重 / 首行缩进微调；所有 HTML/XHTML/SVG 章节经统一 DOM 清洗与 `script-src 'none'` CSP 隔离渲染。
 - **阅读字体与文字整理**：优先使用本机已安装字体，按需加载随站分发的思源宋体、思源黑体与霞鹜文楷（离线或加载失败自动回退系统宋体）；可选英文标点与中西文间距整理，仅影响显示，不改原书且自动保护代码、链接与数学公式 / TeX。
 - **PDF 阅读**：基于本地 `pdfjs-dist` 渲染，支持缩放（50%–300%）、适宽 / 适页、双页浏览、夜间护眼暗化与原色切换、方向键 / 滚轮 / 页码跳转与续读记忆。
 
@@ -76,7 +76,8 @@ src/
   config/               # 站点名称、默认域名与主题色配置
   domain/               # 纯业务规则与模型（书目、筛选、推荐、排版、文字整理、计时与热力图）
   storage/              # IndexedDB (v5，元数据 books 与原件 bookFiles 分表) 与 localStorage 存储层
-  infrastructure/       # 浏览器与引擎适配（EPUB DOM、PDF 运行时、字体加载、文件下载）
+  infrastructure/       # 浏览器与引擎适配（foliate-js 运行时与清洗沙箱、EPUB DOM、PDF 运行时、字体加载）
+  vendor/foliate-js/    # 钉选上游 MIT 提交的最小化 foliate-js 阅读引擎模块
   composables/          # 页面与阅读器状态编排
   views/                # 独立路由页面（ShelfView / LibraryView / ReadingView / ReaderView）
   components/           # 公共组件与阅读器子组件 (components/reader/*)
@@ -122,7 +123,7 @@ vercel.json             # Vercel 静态部署、缓存与安全响应头配置
 
 ### 产物安全与按需加载
 - 仅部署 `dist/` 目录；已有 `dist/` 经白名单核验后会自动归档至被忽略的 `output/build-history/`，每次构建的产物与体积统计写入 `output/checks/build-summary.json`。
-- 电子书架、阅读记录、阅读器按路由分包加载，EPUB / PDF 引擎仅在打开对应格式文件时按需加载，阅读字体按预览或选择按需加载。
+- 电子书架、阅读记录、阅读器按路由分包加载，`foliate-js` / `pdfjs-dist` 引擎仅在打开对应格式文件时按需加载，阅读字体按预览或选择按需加载。
 
 ## 素材提取
 
@@ -131,4 +132,4 @@ vercel.json             # Vercel 静态部署、缓存与安全响应头配置
 
 ## 许可
 
-代码采用 [MIT](LICENSE) 许可；随站分发的阅读字体遵循各自的 [SIL OFL 许可](src/assets/fonts/README.md)。个人书评感想、作品元数据、图书 / 影视封面与原电子书保留各自权利，开源代码不包含也不授权传播任何电子书文件。
+代码采用 [MIT](LICENSE) 许可；随仓托管的 `foliate-js` 引擎模块遵循其 [MIT 许可](src/vendor/foliate-js/LICENSE)，随站分发的阅读字体遵循各自的 [SIL OFL 许可](src/assets/fonts/README.md)。个人书评感想、作品元数据、图书 / 影视封面与原电子书保留各自权利，开源代码不包含也不授权传播任何电子书文件。

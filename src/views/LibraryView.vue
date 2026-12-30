@@ -74,7 +74,7 @@ async function upload(event: Event) {
 }
 async function handleDrop(files: File[]) {
   const result = filterEbookFiles(files)
-  dropError.value = result.rejected.length ? `已忽略 ${result.rejected.map(file => file.name).join('、')}，仅支持 EPUB / PDF。` : ''
+  dropError.value = result.rejected.length ? `已忽略 ${result.rejected.map(file => file.name).join('、')}，仅支持 EPUB / MOBI / AZW3 / PDF。` : ''
   await importBooks(result.accepted)
 }
 const { isDragging, dragEnter, dragOver, dragLeave, drop } = useFileDrop(handleDrop)
@@ -117,10 +117,10 @@ async function reextractBook() {
 
 <template>
   <div class="standalone-page" @dragenter="dragEnter" @dragover="dragOver" @dragleave="dragLeave" @drop="drop"><PageHeader /><main class="private-library-page" aria-labelledby="private-title">
-    <input id="library-file-input" type="file" accept=".epub,.pdf,application/epub+zip,application/pdf" multiple :disabled="importDisabled" aria-label="选择电子书" class="file-input sr-only" @change="upload">
+    <input id="library-file-input" type="file" accept=".epub,.mobi,.azw,.azw3,.pdf,application/epub+zip,application/pdf,application/x-mobipocket-ebook" multiple :disabled="importDisabled" aria-label="选择电子书" class="file-input sr-only" @change="upload">
     <header class="private-header"><LibraryBig :size="21" /><h1 id="private-title">我的电子书</h1><label for="library-file-input" class="private-import icon-button" :class="{ 'is-disabled': importDisabled }" title="导入电子书" aria-label="导入电子书"><LoaderCircle v-if="busy" :size="20" class="spin" /><Upload v-else :size="20" /></label></header>
     <div v-if="pendingBook" class="private-association" role="status">
-      <div class="private-association__info"><LibraryBig :size="16" /><span>当前浏览器尚未导入《{{ pendingBook.title }}》，请选择本机 EPUB 或 PDF 文件。</span></div>
+      <div class="private-association__info"><LibraryBig :size="16" /><span>当前浏览器尚未导入《{{ pendingBook.title }}》，请选择本机 EPUB、MOBI、AZW3 或 PDF 文件。</span></div>
       <label for="library-file-input" class="button button--primary private-association__action" :class="{ 'is-disabled': importDisabled }"><Upload :size="15" />选择文件</label>
     </div>
     <div v-if="books.length" class="private-search-row"><label class="search-field"><Search :size="17" /><input v-model="query" type="search" aria-label="搜索电子书" placeholder="搜索电子书"></label><label class="checkbox-label"><input v-model="trashed" type="checkbox">已移出</label></div>
@@ -129,7 +129,7 @@ async function reextractBook() {
     <div v-if="!loaded && !error" class="private-empty" role="status"><LoaderCircle :size="24" class="spin" /><p>正在读取书架…</p></div>
     <div v-else-if="loaded && !visible.length && (!pendingBook || query || trashed)" class="private-empty">
       <BookPlus :size="30" />
-      <p>{{ query ? '没有找到' : trashed ? '没有已移出的电子书' : '导入 EPUB 或 PDF' }}</p>
+      <p>{{ query ? '没有找到' : trashed ? '没有已移出的电子书' : '导入 EPUB / MOBI / AZW3 / PDF' }}</p>
       <label v-if="!query && !trashed" for="library-file-input" class="button" :class="{ 'is-disabled': importDisabled }"><Upload :size="16" />选择电子书</label>
       <small v-if="!query && !trashed && !books.length">每个文件不超过 100 MB</small>
     </div>

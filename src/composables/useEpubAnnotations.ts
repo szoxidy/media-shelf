@@ -1,9 +1,6 @@
 import { ref } from 'vue'
-import type Book from 'epubjs/types/book'
-import type Contents from 'epubjs/types/contents'
-import type Section from 'epubjs/types/section'
-import { resolveEpubSectionHref } from '../domain/epub-source.ts'
-import { noteTarget, noteText } from '../domain/reader-notes.ts'
+import type { FoliateBook } from '../vendor/foliate-js/foliate-js.d.ts'
+import { noteText } from '../domain/reader-notes.ts'
 import { sanitizeEpubDocument } from '../infrastructure/epub-dom.ts'
 
 export interface ReaderAnnotation {
@@ -12,11 +9,14 @@ export interface ReaderAnnotation {
   anchor: { left: number; top: number; bottom: number }
 }
 
-export async function loadEpubNoteDocument(book: Book, section: Section) {
-  if (!book.archived) throw new Error('EPUB 注释只能从本地归档读取。')
-  const document = await book.load(section.url) as Document
-  sanitizeEpubDocument(document)
-  return document
+function findFragmentTarget(doc: Document, id: string): Element | null {
+  if (!id) return null
+  const byId = doc.getElementById(id)
+  if (byId) return byId
+  for (const el of doc.querySelectorAll('[name]')) {
+    if (el.getAttribute('name') === id) return el
+  }
+  return null
 }
 
 export function useEpubAnnotations(onOpen: () => void) {
@@ -29,19 +29,20 @@ export function useEpubAnnotations(onOpen: () => void) {
     annotationLink = null
   }
 
-  async function show(link: HTMLAnchorElement, contents: Contents, book: Book | undefined) {
+  async function show(
+    link: HTMLAnchorElement,
+    doc: Document,
+    sectionIndex: number,
+    resolvedHref: string,
+    book: FoliateBook | undefined,
+  ) {
     if (annotation.value && annotationLink === link) {
       clear()
       return
     }
     onOpen()
-    const frameElement = contents.window.frameElement
-    const href = link.getAttribute('href')
-    if (!book || !frameElement || !href) return
-    const chapter = book.spine.get(contents.sectionIndex)?.href
-    if (!chapter) return
-    const target = noteTarget(href, chapter)
-    if (!target) return
+    const frameElement = doc.defaultView?.frameElement
+    if (!book || !frameElement || !resolvedHref) return
     const frame = frameElement.getBoundingClientRect()
     const rect = link.getBoundingClientRect()
     const token = ++annotationToken
@@ -49,16 +50,38 @@ export function useEpubAnnotations(onOpen: () => void) {
     const anchor = { left: frame.left + rect.left, top: frame.top + rect.top, bottom: frame.top + rect.bottom }
     annotation.value = { label: link.dataset.noteLabel || '', text: '', anchor }
     try {
-      const sectionHref = resolveEpubSectionHref(target.path, book.path.resolve('.'), href => Boolean(book.spine.get(href)))
-      const section = sectionHref ? book.spine.get(sectionHref) : null
       let note: Element | null = null
-      if (section?.index === contents.sectionIndex) note = contents.document.getElementById(target.id)
-      else if (section) {
-        const document = await loadEpubNoteDocument(book, section)
-        note = document.getElementById(target.id)
+      if (resolvedHref.startsWith('#')) {
+        const hash = resolvedHref.slice(1)
+        let id = hash
+        try { id = decodeURIComponent(hash) } catch { /* keep raw fragment */ }
+        note = findFragmentTarget(doc, id)
+      } else {
+        const target = await book.resolveHref(resolvedHref)
+        if (target && target.index >= 0) {
+          const targetDoc = target.index === sectionIndex
+            ? doc
+            : await book.sections[target.index]?.createDocument?.()
+          if (targetDoc) {
+            if (targetDoc !== doc) sanitizeEpubDocument(targetDoc)
+            const resolved = target.anchor?.(targetDoc)
+            if (resolved && typeof resolved === 'object' && 'nodeType' in resolved) {
+              note = resolved as Element
+            } else if (resolvedHref.includes('#')) {
+              const hash = resolvedHref.slice(resolvedHref.indexOf('#') + 1)
+              let id = hash
+              try { id = decodeURIComponent(hash) } catch { /* keep raw fragment */ }
+              note = findFragmentTarget(targetDoc, id)
+            }
+          }
+        }
       }
       if (token !== annotationToken || !annotation.value) return
-      annotation.value = { label: annotation.value.label, anchor, text: (note && noteText(note, link.id)) || '原书中未找到这条注释。' }
+      annotation.value = {
+        label: annotation.value.label,
+        anchor,
+        text: (note && noteText(note, link.id)) || '原书中未找到这条注释。',
+      }
     } catch {
       if (token !== annotationToken || !annotation.value) return
       annotation.value = { label: annotation.value.label, anchor, text: '这条注释暂时无法读取。' }

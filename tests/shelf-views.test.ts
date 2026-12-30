@@ -254,7 +254,7 @@ test('自建书目和公开书目用同一原生文件入口，单本关联一�
     watch(state.error, () => reject(Error(state.message.value)), { once: true })
   })
   const empty = await render()
-  assert.match(empty, /<input id="library-file-input" type="file" accept="\.epub,\.pdf,application\/epub\+zip,application\/pdf" multiple/)
+  assert.match(empty, /<input id="library-file-input" type="file" accept="\.epub,\.mobi,\.azw,\.azw3,\.pdf,application\/epub\+zip,application\/pdf,application\/x-mobipocket-ebook" multiple/)
   assert.equal(empty.match(/for="library-file-input"/g)?.length, 2)
   const entry = normalizeMedia(publicCatalog).find(item => item.kind === 'book')!
   await router.push({ name: 'library', query: { entry: entry.id } })

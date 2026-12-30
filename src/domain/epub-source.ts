@@ -1,13 +1,14 @@
-import type { NavItem } from 'epubjs/types/navigation'
 import { readerFontFamily, readerTypographyWeight } from './reader-fonts.ts'
 import type { ReaderFontKey } from './reader-fonts.ts'
 
 export const EPUB_CONTENT_SECURITY_POLICY =
   "default-src 'none'; script-src 'none'; img-src blob: data:; style-src 'unsafe-inline' blob:; font-src blob: data:; media-src blob: data:; connect-src 'none'; form-action 'none'; base-uri 'none'"
 
-// 必须在任何书内标记之前生效，包括缺少 head 的章节。
-export function prependEpubPolicy(_source: string, section: { output: string }) {
-  section.output = `<!doctype html><meta http-equiv="Content-Security-Policy" content="${EPUB_CONTENT_SECURITY_POLICY}">${section.output}`
+export interface NavItem {
+  id?: string
+  href: string
+  label: string
+  subitems?: NavItem[]
 }
 
 export interface FlatNavItem extends NavItem {
@@ -80,11 +81,6 @@ export function resolveEpubLinkTarget(
   } catch {
     return { kind: 'invalid' }
   }
-}
-
-/** epub.js uses "epub" for URL requests and "binary" for local ZIP bytes. */
-export async function openLocalEpub<T>(book: { open: (input: ArrayBuffer, mode: string) => Promise<T> }, file: Blob): Promise<T> {
-  return book.open(await file.arrayBuffer(), 'binary')
 }
 
 /** Some EPUB navigation files include the ZIP root instead of an OPF-relative href. */

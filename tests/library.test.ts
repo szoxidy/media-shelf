@@ -298,10 +298,15 @@ test('combined type, status, topic, search and score ordering never leak other e
 })
 test('ebook signatures are checked before storage; wrong formats do not claim success', () => {
   const bytes = (value: string) => new TextEncoder().encode(value).buffer
+  const mobiHeader = new Uint8Array(78)
+  mobiHeader.set(new TextEncoder().encode('BOOKMOBI'), 60)
   assert.equal(validateFileHeader('book.pdf', bytes('%PDF-1.7\n')), 'pdf')
   assert.equal(validateFileHeader('book.epub', new Uint8Array([80, 75, 3, 4]).buffer), 'epub')
+  assert.equal(validateFileHeader('book.mobi', mobiHeader.buffer), 'mobi')
+  assert.equal(validateFileHeader('book.azw3', mobiHeader.buffer), 'mobi')
   assert.throws(() => validateFileHeader('book.pdf', bytes('not a PDF')), /不符/)
-  assert.throws(() => validateFileHeader('book.mobi', bytes('not EPUB')), /MOBI/)
+  assert.throws(() => validateFileHeader('book.mobi', bytes('not MOBI')), /不符/)
+  assert.throws(() => validateFileHeader('book.txt', bytes('plain')), /EPUB、MOBI、AZW3 或 PDF/)
 })
 test('public directory refuses an ebook or an undeclared image and preserves it for inspection', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'shelf-assets-test-'))

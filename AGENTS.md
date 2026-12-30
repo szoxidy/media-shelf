@@ -4,13 +4,14 @@
 
 ## 定位与入口
 
-- 技术栈：Vue 3 + TypeScript + Vite + Vue Router（hash 模式适配纯静态托管），集成 `epubjs` 与 `pdfjs-dist`；包管理器仅用 pnpm（`pnpm-lock.yaml`）。
+- 技术栈：Vue 3 + TypeScript + Vite + Vue Router（hash 模式适配纯静态托管），集成随仓精简托管的 `foliate-js`（`.epub` / `.mobi` / `.azw` / `.azw3` 含 KF8）与 `pdfjs-dist`（`.pdf`）；包管理器仅用 pnpm（`pnpm-lock.yaml`）。
 - 线上入口：`https://shelf.szoxidy.com/`（海外 Vercel + 国内腾讯云 1Panel 双线同步静态托管；博客仅外链至此）。
 
 | 模块 | 入口 |
 | --- | --- |
 | 页面路由与主视图 | `src/views/ShelfView.vue`（书架）、`LibraryView.vue`（我的电子书）、`ReadingView.vue`（阅读统计）、`ReaderView.vue`（本地阅读器） |
 | 书目展示与元数据优先级 | `src/domain/book-display.ts`、`src/domain/library.ts`（公开书目、自建书目、独立导入电子书与手动编辑字段统一优先级） |
+| 电子书渲染与安全沙箱 | `src/vendor/foliate-js/`（钉选上游 MIT 模块）、`src/infrastructure/foliate-runtime.ts`（iOS 16 `groupBy` 兼容、非 HTTPS SHA-1 字体解密兜底、HTML/XHTML/SVG 清洗与 `script-src 'none'` CSP）、`src/composables/useEpubReader.ts` |
 | 本地持久化（IDB v5） | `src/storage/database.ts`、`private-books.ts`（`books` 元数据与 `bookFiles` 原件分表，原子事务修复损坏/旧版原件）、`reading-log.ts` |
 | 书影音数据（生产 vs 本机） | `data/public-catalog.json`（生产构建 `#shelf-data` 白名单公开目录，含 `src/assets/public-covers/`）；`data/media.json`（仅限 `pnpm dev` 本机私人藏书与 `public/covers/`）；`data/examples.json`（仅示例，严禁混入真实收藏） |
 | 封面与元数据提取 | `tools/extract-library.py`（只提取封面与元数据，不复制电子书原件） |

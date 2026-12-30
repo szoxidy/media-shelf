@@ -9,10 +9,16 @@ function dragEvent(types: string[], files: File[] = []) {
   } as unknown as DragEvent
 }
 
-test('filters only EPUB and PDF files by extension', () => {
-  const files = [new File(['epub'], 'Book.EPUB'), new File(['pdf'], 'guide.pdf'), new File(['text'], 'notes.txt')]
+test('filters supported EPUB, MOBI, AZW3 and PDF files by extension', () => {
+  const files = [
+    new File(['epub'], 'Book.EPUB'),
+    new File(['mobi'], 'novel.mobi'),
+    new File(['azw3'], 'edition.AZW3'),
+    new File(['pdf'], 'guide.pdf'),
+    new File(['text'], 'notes.txt'),
+  ]
   const result = filterEbookFiles(files)
-  assert.deepEqual(result.accepted.map(file => file.name), ['Book.EPUB', 'guide.pdf'])
+  assert.deepEqual(result.accepted.map(file => file.name), ['Book.EPUB', 'novel.mobi', 'edition.AZW3', 'guide.pdf'])
   assert.deepEqual(result.rejected.map(file => file.name), ['notes.txt'])
 })
 
