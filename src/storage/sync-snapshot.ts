@@ -2,8 +2,17 @@ import { editableBookMetadataFields } from '../domain/ebook-file.ts'
 import type { EditableBookMetadataField, EbookFormat, PrivateBookMetadata } from '../domain/ebook-file.ts'
 import { isMediaKind, isScore, isShelfStatus, safeCoverUrl, safePublicUrl } from '../domain/library.ts'
 import type { MediaItem, PersonalRecord } from '../domain/library.ts'
-import type { ReadingDay, ReadingTimeSlots } from '../domain/reading.ts'
-import { readStorage, storageKeys, writeStorage } from './browser-storage.ts'
+import type { ReadingDay, ReadingDeviceContribution, ReadingTimeSlots } from '../domain/reading.ts'
+import {
+  readLocalDeletes,
+  readPositionMeta,
+  readStorage,
+  storageKeys,
+  writeLocalDeletes,
+  writePositionMeta,
+  writeStorage,
+} from './browser-storage.ts'
+import type { LocalSyncDeletes } from './browser-storage.ts'
 import { runDatabaseTransaction, runStoreRequest } from './database.ts'
 import { listPersonalRecords } from './personal-records.ts'
 import { listReadingDays } from './reading-log.ts'
@@ -11,11 +20,14 @@ import { listUserEntries } from './user-entries.ts'
 
 export const SYNC_SCHEMA_VERSION = 1
 export const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024
+export const MAX_SYNC_ENVELOPE_BYTES = 12 * 1024 * 1024
 const MAX_PREFERENCES_LENGTH = 16 * 1024
 const MAX_POSITION_VALUE_LENGTH = 4096
 const POSITION_KEY_PATTERN = /^(?:shelf-position-|shelf-pdf-page-)[^\u0000-\u001f]{1,160}$/
+const DEVICE_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{1,63}$/i
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 const EDITABLE_FIELD_SET = new Set<string>(editableBookMetadataFields)
+const textEncoder = new TextEncoder()
 
 export interface SyncBookMetadata {
   id: string
@@ -28,6 +40,12 @@ export interface SyncBookMetadata {
   metadata?: PrivateBookMetadata
 }
 
+export interface SyncDeletions {
+  records?: Record<string, number>
+  entries?: Record<string, number>
+  books?: Record<string, number>
+}
+
 export interface ShelfSyncSnapshot {
   schemaVersion: 1
   exportedAt: string
@@ -36,11 +54,27 @@ export interface ShelfSyncSnapshot {
   reading: ReadingDay[]
   books: SyncBookMetadata[]
   positions: Record<string, string>
+  positionUpdatedAt?: Record<string, number>
+  deletions?: SyncDeletions
+  preferences?: string
+  theme?: string
+}
+
+export interface SyncBaseline {
+  syncUrl: string
+  bucketId: string
+  version: number
+  savedAt: string
+  records: Record<string, string>
+  entries: Record<string, string>
+  books: Record<string, string>
+  positions: Record<string, string>
   preferences?: string
   theme?: string
 }
 
 export type MergePreference = 'remote' | 'local'
+export type SyncMergeMode = 'manual' | 'cloud'
 
 type StoredBookRow = SyncBookMetadata & { blob?: unknown }
 
@@ -75,6 +109,38 @@ function isValidPreferencesJson(value: string): boolean {
   }
 }
 
+export function utf8ByteLength(value: string): number {
+  return textEncoder.encode(value).byteLength
+}
+
+function formatMiB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MiB`
+}
+
+function canonicalStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalStringify).join(',')}]`
+  const keys = Object.keys(value as Record<string, unknown>).sort()
+  const entries: string[] = []
+  for (const key of keys) {
+    const v = (value as Record<string, unknown>)[key]
+    if (v !== undefined) entries.push(`${JSON.stringify(key)}:${canonicalStringify(v)}`)
+  }
+  return `{${entries.join(',')}}`
+}
+
+function digestValue(value: unknown): string {
+  const text = canonicalStringify(value)
+  let h1 = 0x811c9dc5
+  let h2 = 0x050c5d1f
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ code, 0x01000193)
+    h2 = Math.imul(h2 ^ ((code + i) & 0xffff), 0x01000193)
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`
+}
+
 function cloneBookMetadata(metadata: PrivateBookMetadata | undefined): PrivateBookMetadata | undefined {
   if (!metadata) return undefined
   const next: PrivateBookMetadata = {}
@@ -101,6 +167,63 @@ function projectBookMetadata(book: StoredBookRow): SyncBookMetadata {
     entryId: book.entryId ?? null,
     trashed: Boolean(book.trashed),
     ...(book.metadata ? { metadata: cloneBookMetadata(book.metadata) } : {}),
+  }
+}
+
+function cloneReadingDay(day: ReadingDay): ReadingDay {
+  let devices: Record<string, ReadingDeviceContribution> | undefined
+  if (day.devices && Object.keys(day.devices).length > 0) {
+    devices = {}
+    for (const key of Object.keys(day.devices).sort()) {
+      const entry = day.devices[key]
+      devices[key] = {
+        milliseconds: entry.milliseconds,
+        ...(entry.chars !== undefined ? { chars: entry.chars } : {}),
+        ...(entry.slots ? { slots: [...entry.slots] as ReadingTimeSlots } : {}),
+      }
+    }
+  }
+  return {
+    id: day.id,
+    day: day.day,
+    bookId: day.bookId,
+    milliseconds: day.milliseconds,
+    updatedAt: day.updatedAt,
+    ...(day.chars !== undefined ? { chars: day.chars } : {}),
+    ...(day.slots ? { slots: [...day.slots] as ReadingTimeSlots } : {}),
+    ...(devices ? { devices } : {}),
+  }
+}
+
+function cleanDeleteRecord(
+  map: Record<string, number> | undefined,
+  liveIds: Set<string>,
+): Record<string, number> | undefined {
+  if (!map) return undefined
+  const out: Record<string, number> = {}
+  for (const key of Object.keys(map).sort()) {
+    if (!liveIds.has(key) && isNonNegativeFinite(map[key])) {
+      out[key] = map[key]
+    }
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
+function normalizeDeletions(
+  deletions: SyncDeletions | undefined,
+  liveRecords: Set<string>,
+  liveEntries: Set<string>,
+  liveBooks: Set<string>,
+): SyncDeletions | undefined {
+  if (!deletions) return undefined
+  const records = cleanDeleteRecord(deletions.records, liveRecords)
+  const entries = cleanDeleteRecord(deletions.entries, liveEntries)
+  const books = cleanDeleteRecord(deletions.books, liveBooks)
+  if (!records && !entries && !books) return undefined
+  return {
+    ...(records ? { records } : {}),
+    ...(entries ? { entries } : {}),
+    ...(books ? { books } : {}),
   }
 }
 
@@ -136,9 +259,23 @@ export async function exportLocalSnapshot(): Promise<ShelfSyncSnapshot> {
     runStoreRequest<StoredBookRow[]>('books', 'readonly', store => store.getAll()),
   ])
 
-  const books = storedBooks
-    .map(projectBookMetadata)
-    .sort((a, b) => a.id.localeCompare(b.id))
+  const sortedRecords = records.map(record => ({ ...record })).sort((a, b) => a.id.localeCompare(b.id))
+  const sortedEntries = entries.map(entry => ({ ...entry, tags: [...entry.tags] })).sort((a, b) => a.id.localeCompare(b.id))
+  const sortedBooks = storedBooks.map(projectBookMetadata).sort((a, b) => a.id.localeCompare(b.id))
+  const positions = readLocalPositions()
+
+  const rawMeta = readPositionMeta()
+  const positionUpdatedAt: Record<string, number> = {}
+  for (const key of Object.keys(positions)) {
+    if (isNonNegativeFinite(rawMeta[key])) positionUpdatedAt[key] = rawMeta[key]
+  }
+
+  const deletions = normalizeDeletions(
+    readLocalDeletes(),
+    new Set(sortedRecords.map(r => r.id)),
+    new Set(sortedEntries.map(e => e.id)),
+    new Set(sortedBooks.map(b => b.id)),
+  )
 
   const rawPreferences = readStorage(storageKeys.readerPreferences)
   const preferences = rawPreferences && isValidPreferencesJson(rawPreferences) ? rawPreferences : undefined
@@ -148,19 +285,108 @@ export async function exportLocalSnapshot(): Promise<ShelfSyncSnapshot> {
   return {
     schemaVersion: SYNC_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    records: records.map(record => ({ ...record })).sort((a, b) => a.id.localeCompare(b.id)),
-    entries: entries.map(entry => ({ ...entry, tags: [...entry.tags] })).sort((a, b) => a.id.localeCompare(b.id)),
-    reading: reading
-      .map(day => ({
-        ...day,
-        ...(day.slots ? { slots: [...day.slots] as ReadingTimeSlots } : {}),
-      }))
-      .sort((a, b) => a.id.localeCompare(b.id)),
-    books,
-    positions: readLocalPositions(),
+    records: sortedRecords,
+    entries: sortedEntries,
+    reading: reading.map(cloneReadingDay).sort((a, b) => a.id.localeCompare(b.id)),
+    books: sortedBooks,
+    positions,
+    ...(Object.keys(positionUpdatedAt).length ? { positionUpdatedAt } : {}),
+    ...(deletions ? { deletions } : {}),
     ...(preferences !== undefined ? { preferences } : {}),
     ...(theme !== undefined ? { theme } : {}),
   }
+}
+
+export function serializeSyncSnapshot(
+  snapshot: ShelfSyncSnapshot,
+  options?: { pretty?: boolean; verifyReadable?: boolean },
+): { json: string; bytes: number } {
+  let json = options?.pretty ? JSON.stringify(snapshot, null, 2) : JSON.stringify(snapshot)
+  let bytes = utf8ByteLength(json)
+  if (options?.pretty && bytes > MAX_SNAPSHOT_BYTES) {
+    json = JSON.stringify(snapshot)
+    bytes = utf8ByteLength(json)
+  }
+  if (bytes > MAX_SNAPSHOT_BYTES) {
+    throw Error(`同步快照体积（${formatMiB(bytes)}）超出 8 MiB 上限，请精简长感想或自建封面图片后重试。`)
+  }
+  if (options?.verifyReadable) {
+    parseSyncSnapshot(json)
+  }
+  return { json, bytes }
+}
+
+export function buildSyncBaseline(
+  snapshot: ShelfSyncSnapshot,
+  syncUrl: string,
+  bucketId: string,
+  version: number,
+): SyncBaseline {
+  const records: Record<string, string> = {}
+  for (const record of snapshot.records) records[record.id] = digestValue(record)
+  const entries: Record<string, string> = {}
+  for (const entry of snapshot.entries) entries[entry.id] = digestValue(entry)
+  const books: Record<string, string> = {}
+  for (const book of snapshot.books) books[book.id] = digestValue(book)
+  const positions: Record<string, string> = {}
+  for (const [key, value] of Object.entries(snapshot.positions)) positions[key] = value
+  return {
+    syncUrl,
+    bucketId,
+    version,
+    savedAt: new Date().toISOString(),
+    records,
+    entries,
+    books,
+    positions,
+    ...(snapshot.preferences !== undefined ? { preferences: snapshot.preferences } : {}),
+    ...(snapshot.theme !== undefined ? { theme: snapshot.theme } : {}),
+  }
+}
+
+function parseStringRecord(raw: unknown): Record<string, string> | null {
+  if (!isPlainObject(raw)) return null
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== 'string') return null
+    out[key] = value
+  }
+  return out
+}
+
+export function loadSyncBaseline(syncUrl: string, bucketId: string): SyncBaseline | undefined {
+  const raw = readStorage(storageKeys.syncBaseline)
+  if (!raw) return undefined
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!isPlainObject(parsed)) return undefined
+    if (parsed.syncUrl !== syncUrl || parsed.bucketId !== bucketId) return undefined
+    if (typeof parsed.version !== 'number' || !Number.isInteger(parsed.version) || parsed.version < 1) return undefined
+    if (typeof parsed.savedAt !== 'string') return undefined
+    const records = parseStringRecord(parsed.records)
+    const entries = parseStringRecord(parsed.entries)
+    const books = parseStringRecord(parsed.books)
+    const positions = parseStringRecord(parsed.positions)
+    if (!records || !entries || !books || !positions) return undefined
+    return {
+      syncUrl: parsed.syncUrl,
+      bucketId: parsed.bucketId,
+      version: parsed.version,
+      savedAt: parsed.savedAt,
+      records,
+      entries,
+      books,
+      positions,
+      ...(typeof parsed.preferences === 'string' ? { preferences: parsed.preferences } : {}),
+      ...(typeof parsed.theme === 'string' ? { theme: parsed.theme } : {}),
+    }
+  } catch {
+    return undefined
+  }
+}
+
+export function saveSyncBaseline(baseline: SyncBaseline): boolean {
+  return writeStorage(storageKeys.syncBaseline, JSON.stringify(baseline))
 }
 
 function parsePersonalRecord(raw: unknown, index: number): PersonalRecord {
@@ -215,6 +441,11 @@ function parseMediaItem(raw: unknown, index: number): MediaItem {
   return item
 }
 
+function parseSlots(raw: unknown): ReadingTimeSlots | null {
+  if (!Array.isArray(raw) || raw.length !== 4 || !raw.every(isNonNegativeFinite)) return null
+  return [raw[0], raw[1], raw[2], raw[3]]
+}
+
 function parseReadingDay(raw: unknown, index: number): ReadingDay {
   const fail = (reason: string): never => { throw Error(`备份中的阅读记录第 ${index + 1} 项无效：${reason}`) }
   if (!isPlainObject(raw)) return fail('应为对象')
@@ -226,10 +457,31 @@ function parseReadingDay(raw: unknown, index: number): ReadingDay {
   if (raw.chars !== undefined && !isNonNegativeFinite(raw.chars)) return fail('字数无效')
   let slots: ReadingTimeSlots | undefined
   if (raw.slots !== undefined) {
-    if (!Array.isArray(raw.slots) || raw.slots.length !== 4 || !raw.slots.every(isNonNegativeFinite)) {
-      return fail('时段分布格式无效')
+    const parsedSlots = parseSlots(raw.slots)
+    if (!parsedSlots) return fail('时段分布格式无效')
+    slots = parsedSlots
+  }
+  let devices: Record<string, ReadingDeviceContribution> | undefined
+  if (raw.devices !== undefined) {
+    if (!isPlainObject(raw.devices)) return fail('设备增量格式无效')
+    devices = {}
+    for (const [devId, entry] of Object.entries(raw.devices)) {
+      if (!DEVICE_ID_PATTERN.test(devId) || !isPlainObject(entry)) return fail('设备增量条目无效')
+      if (!isNonNegativeFinite(entry.milliseconds)) return fail('设备阅读时长无效')
+      if (entry.chars !== undefined && !isNonNegativeFinite(entry.chars)) return fail('设备字数无效')
+      let devSlots: ReadingTimeSlots | undefined
+      if (entry.slots !== undefined) {
+        const parsedDevSlots = parseSlots(entry.slots)
+        if (!parsedDevSlots) return fail('设备时段分布格式无效')
+        devSlots = parsedDevSlots
+      }
+      devices[devId] = {
+        milliseconds: entry.milliseconds,
+        ...(entry.chars !== undefined ? { chars: entry.chars } : {}),
+        ...(devSlots ? { slots: devSlots } : {}),
+      }
     }
-    slots = [raw.slots[0], raw.slots[1], raw.slots[2], raw.slots[3]]
+    if (!Object.keys(devices).length) devices = undefined
   }
   return {
     id: raw.id,
@@ -239,6 +491,7 @@ function parseReadingDay(raw: unknown, index: number): ReadingDay {
     updatedAt: raw.updatedAt,
     ...(raw.chars !== undefined ? { chars: raw.chars } : {}),
     ...(slots ? { slots } : {}),
+    ...(devices ? { devices } : {}),
   }
 }
 
@@ -295,12 +548,23 @@ function parseSyncBook(raw: unknown, index: number): SyncBookMetadata {
   }
 }
 
+function parseDeletionBucket(raw: unknown, label: string): Record<string, number> | undefined {
+  if (raw === undefined) return undefined
+  if (!isPlainObject(raw)) throw Error(`备份中的删除记录（${label}）格式无效。`)
+  const out: Record<string, number> = {}
+  for (const [id, ts] of Object.entries(raw)) {
+    if (!id.trim() || !isNonNegativeFinite(ts)) throw Error(`备份中的删除记录（${label}）包含无效项。`)
+    out[id] = ts
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export function parseSyncSnapshot(jsonText: string): ShelfSyncSnapshot {
   if (typeof jsonText !== 'string') {
     throw Error('备份内容为空。')
   }
-  if (jsonText.length > MAX_SNAPSHOT_BYTES || new TextEncoder().encode(jsonText).byteLength > MAX_SNAPSHOT_BYTES) {
-    throw Error('备份文件超出大小上限（8 MB）。')
+  if (jsonText.length > MAX_SNAPSHOT_BYTES || utf8ByteLength(jsonText) > MAX_SNAPSHOT_BYTES) {
+    throw Error('备份文件超出大小上限（8 MiB）。')
   }
   if (!jsonText.trim()) {
     throw Error('备份内容为空。')
@@ -335,6 +599,34 @@ export function parseSyncSnapshot(jsonText: string): ShelfSyncSnapshot {
     if (value.length > 0) positions[key] = value
   }
 
+  let positionUpdatedAt: Record<string, number> | undefined
+  if (raw.positionUpdatedAt !== undefined) {
+    if (!isPlainObject(raw.positionUpdatedAt)) throw Error('备份中的阅读位置时间戳格式无效。')
+    positionUpdatedAt = {}
+    for (const [key, value] of Object.entries(raw.positionUpdatedAt)) {
+      if (!POSITION_KEY_PATTERN.test(key) || !isNonNegativeFinite(value)) {
+        throw Error(`备份中的阅读位置时间戳无效：${key}`)
+      }
+      positionUpdatedAt[key] = value
+    }
+    if (!Object.keys(positionUpdatedAt).length) positionUpdatedAt = undefined
+  }
+
+  let deletions: SyncDeletions | undefined
+  if (raw.deletions !== undefined) {
+    if (!isPlainObject(raw.deletions)) throw Error('备份中的 deletions 格式无效。')
+    const records = parseDeletionBucket(raw.deletions.records, 'records')
+    const entries = parseDeletionBucket(raw.deletions.entries, 'entries')
+    const books = parseDeletionBucket(raw.deletions.books, 'books')
+    if (records || entries || books) {
+      deletions = {
+        ...(records ? { records } : {}),
+        ...(entries ? { entries } : {}),
+        ...(books ? { books } : {}),
+      }
+    }
+  }
+
   let preferences: string | undefined
   if (raw.preferences !== undefined) {
     if (typeof raw.preferences !== 'string' || !isValidPreferencesJson(raw.preferences)) {
@@ -359,6 +651,8 @@ export function parseSyncSnapshot(jsonText: string): ShelfSyncSnapshot {
     reading: raw.reading.map(parseReadingDay),
     books: raw.books.map(parseSyncBook),
     positions,
+    ...(positionUpdatedAt ? { positionUpdatedAt } : {}),
+    ...(deletions ? { deletions } : {}),
     ...(preferences !== undefined ? { preferences } : {}),
     ...(theme !== undefined ? { theme } : {}),
   }
@@ -433,25 +727,123 @@ function mergeMediaItem(local: MediaItem, remote: MediaItem, prefer: MergePrefer
   return merged
 }
 
+function sumSlots(slots: ReadingTimeSlots | undefined): number {
+  return slots ? slots[0] + slots[1] + slots[2] + slots[3] : 0
+}
+
+function extractUnattributed(day: ReadingDay): {
+  milliseconds: number
+  chars: number
+  slots?: ReadingTimeSlots
+} {
+  let devMs = 0
+  let devChars = 0
+  const devSlots: ReadingTimeSlots = [0, 0, 0, 0]
+  if (day.devices) {
+    for (const entry of Object.values(day.devices)) {
+      devMs += entry.milliseconds
+      devChars += entry.chars ?? 0
+      if (entry.slots) {
+        for (let i = 0; i < 4; i++) devSlots[i] += entry.slots[i]
+      }
+    }
+  }
+  const slots: ReadingTimeSlots | undefined = day.slots
+    ? [
+        Math.max(0, day.slots[0] - devSlots[0]),
+        Math.max(0, day.slots[1] - devSlots[1]),
+        Math.max(0, day.slots[2] - devSlots[2]),
+        Math.max(0, day.slots[3] - devSlots[3]),
+      ]
+    : undefined
+  return {
+    milliseconds: Math.max(0, day.milliseconds - devMs),
+    chars: Math.max(0, (day.chars ?? 0) - devChars),
+    slots,
+  }
+}
+
+/**
+ * 合并单日单书阅读统计：
+ * - 带 `devices` 归属的新数据按设备取逐项最大值再求和，可精确区分两端独立增量与共享历史，且重复合并严格幂等；
+ * - 缺少 `devices` 的历史数据保守按时段取最大值并保证 `milliseconds >= sum(slots)`（不重算共享历史，但两份旧数据在同一 6 小时时段内的独立阅读无法区分，会保守取较大值）。
+ */
 function mergeReadingDay(local: ReadingDay, remote: ReadingDay): ReadingDay {
   const hasChars = local.chars !== undefined || remote.chars !== undefined
   const hasSlots = Boolean(local.slots || remote.slots)
-  const slots: ReadingTimeSlots | undefined = hasSlots
+
+  const localUnattr = extractUnattributed(local)
+  const remoteUnattr = extractUnattributed(remote)
+  const unattrSlots: ReadingTimeSlots | undefined = (localUnattr.slots || remoteUnattr.slots)
     ? [
-        Math.max(local.slots?.[0] ?? 0, remote.slots?.[0] ?? 0),
-        Math.max(local.slots?.[1] ?? 0, remote.slots?.[1] ?? 0),
-        Math.max(local.slots?.[2] ?? 0, remote.slots?.[2] ?? 0),
-        Math.max(local.slots?.[3] ?? 0, remote.slots?.[3] ?? 0),
+        Math.max(localUnattr.slots?.[0] ?? 0, remoteUnattr.slots?.[0] ?? 0),
+        Math.max(localUnattr.slots?.[1] ?? 0, remoteUnattr.slots?.[1] ?? 0),
+        Math.max(localUnattr.slots?.[2] ?? 0, remoteUnattr.slots?.[2] ?? 0),
+        Math.max(localUnattr.slots?.[3] ?? 0, remoteUnattr.slots?.[3] ?? 0),
       ]
     : undefined
+  const unattrMs = Math.max(localUnattr.milliseconds, remoteUnattr.milliseconds, sumSlots(unattrSlots))
+  const unattrChars = Math.max(localUnattr.chars, remoteUnattr.chars)
+
+  const devIds = new Set([
+    ...Object.keys(local.devices ?? {}),
+    ...Object.keys(remote.devices ?? {}),
+  ])
+  let devices: Record<string, ReadingDeviceContribution> | undefined
+  let devTotalMs = 0
+  let devTotalChars = 0
+  const devTotalSlots: ReadingTimeSlots = [0, 0, 0, 0]
+
+  if (devIds.size > 0) {
+    devices = {}
+    for (const devId of [...devIds].sort()) {
+      const l = local.devices?.[devId]
+      const r = remote.devices?.[devId]
+      const devHasChars = l?.chars !== undefined || r?.chars !== undefined
+      const devHasSlots = Boolean(l?.slots || r?.slots)
+      const slots: ReadingTimeSlots | undefined = devHasSlots
+        ? [
+            Math.max(l?.slots?.[0] ?? 0, r?.slots?.[0] ?? 0),
+            Math.max(l?.slots?.[1] ?? 0, r?.slots?.[1] ?? 0),
+            Math.max(l?.slots?.[2] ?? 0, r?.slots?.[2] ?? 0),
+            Math.max(l?.slots?.[3] ?? 0, r?.slots?.[3] ?? 0),
+          ]
+        : undefined
+      const milliseconds = Math.max(l?.milliseconds ?? 0, r?.milliseconds ?? 0, sumSlots(slots))
+      const chars = devHasChars ? Math.max(l?.chars ?? 0, r?.chars ?? 0) : undefined
+      devices[devId] = {
+        milliseconds,
+        ...(chars !== undefined ? { chars } : {}),
+        ...(slots ? { slots } : {}),
+      }
+      devTotalMs += milliseconds
+      devTotalChars += chars ?? 0
+      if (slots) {
+        for (let i = 0; i < 4; i++) devTotalSlots[i] += slots[i]
+      }
+    }
+  }
+
+  const slots: ReadingTimeSlots | undefined = hasSlots
+    ? [
+        (unattrSlots?.[0] ?? 0) + devTotalSlots[0],
+        (unattrSlots?.[1] ?? 0) + devTotalSlots[1],
+        (unattrSlots?.[2] ?? 0) + devTotalSlots[2],
+        (unattrSlots?.[3] ?? 0) + devTotalSlots[3],
+      ]
+    : undefined
+  const milliseconds = Math.max(unattrMs + devTotalMs, sumSlots(slots))
+  const totalChars = unattrChars + devTotalChars
+
   return {
     id: local.id,
     day: local.day,
     bookId: local.bookId,
-    milliseconds: Math.max(local.milliseconds, remote.milliseconds),
+    milliseconds,
     updatedAt: Math.max(local.updatedAt, remote.updatedAt),
-    ...(hasChars ? { chars: Math.max(local.chars ?? 0, remote.chars ?? 0) } : {}),
+    ...(hasChars ? { chars: totalChars } : {}),
     ...(slots ? { slots } : {}),
+    ...(devices ? { devices } : {}),
   }
 }
 
@@ -512,89 +904,344 @@ function mergeSyncBook(local: SyncBookMetadata, remote: SyncBookMetadata, prefer
   }
 }
 
+function resolveCollection<T extends { id: string }>(
+  localItems: readonly T[],
+  remoteItems: readonly T[],
+  options: {
+    mode: SyncMergeMode
+    baseDigests?: Record<string, string>
+    localDeletes?: Record<string, number>
+    remoteDeletes?: Record<string, number>
+    clone: (item: T) => T
+    mergeConflict: (local: T, remote: T) => T
+    now: number
+  },
+): { items: T[]; deletions: Record<string, number> } {
+  const localMap = new Map(localItems.map(item => [item.id, item]))
+  const remoteMap = new Map(remoteItems.map(item => [item.id, item]))
+  const ids = new Set<string>([
+    ...localMap.keys(),
+    ...remoteMap.keys(),
+    ...Object.keys(options.localDeletes ?? {}),
+    ...Object.keys(options.remoteDeletes ?? {}),
+  ])
+
+  const merged: T[] = []
+  const mergedDeletes: Record<string, number> = {}
+
+  for (const id of [...ids].sort()) {
+    const localItem = localMap.get(id)
+    const remoteItem = remoteMap.get(id)
+    const baseDigest = options.mode === 'cloud' ? options.baseDigests?.[id] : undefined
+    const localDeleteTs = options.mode === 'cloud' ? options.localDeletes?.[id] : undefined
+    const remoteDeleteTs = options.mode === 'cloud' ? options.remoteDeletes?.[id] : undefined
+
+    if (localItem && remoteItem) {
+      if (baseDigest !== undefined) {
+        const localChanged = digestValue(localItem) !== baseDigest
+        const remoteChanged = digestValue(remoteItem) !== baseDigest
+        if (localChanged && !remoteChanged) {
+          merged.push(options.clone(localItem))
+          continue
+        }
+        if (!localChanged && remoteChanged) {
+          merged.push(options.clone(remoteItem))
+          continue
+        }
+        if (!localChanged && !remoteChanged) {
+          merged.push(options.clone(localItem))
+          continue
+        }
+      }
+      merged.push(options.mergeConflict(localItem, remoteItem))
+      continue
+    }
+
+    if (localItem && !remoteItem) {
+      if (options.mode === 'cloud') {
+        const deletedOnRemote = remoteDeleteTs !== undefined || baseDigest !== undefined
+        const localChanged = baseDigest !== undefined && digestValue(localItem) !== baseDigest
+        if (deletedOnRemote && !localChanged) {
+          mergedDeletes[id] = remoteDeleteTs ?? options.now
+          continue
+        }
+      }
+      merged.push(options.clone(localItem))
+      continue
+    }
+
+    if (!localItem && remoteItem) {
+      if (options.mode === 'cloud') {
+        const deletedOnLocal = localDeleteTs !== undefined || baseDigest !== undefined
+        const remoteChanged = baseDigest !== undefined && digestValue(remoteItem) !== baseDigest
+        if (deletedOnLocal && !remoteChanged) {
+          mergedDeletes[id] = localDeleteTs ?? options.now
+          continue
+        }
+      }
+      merged.push(options.clone(remoteItem))
+      continue
+    }
+
+    // Absent on both sides: preserve tombstone in cloud mode so offline devices receive the deletion later.
+    if (options.mode === 'cloud' && (localDeleteTs !== undefined || remoteDeleteTs !== undefined)) {
+      mergedDeletes[id] = Math.max(localDeleteTs ?? 0, remoteDeleteTs ?? 0)
+    }
+  }
+
+  return { items: merged, deletions: mergedDeletes }
+}
+
+function resolveScalar(
+  localVal: string | undefined,
+  remoteVal: string | undefined,
+  baseVal: string | undefined,
+  mode: SyncMergeMode,
+  prefer: MergePreference,
+): string | undefined {
+  if (localVal === remoteVal) return localVal
+  if (mode === 'cloud' && baseVal !== undefined) {
+    const localChanged = localVal !== baseVal
+    const remoteChanged = remoteVal !== baseVal
+    if (localChanged && !remoteChanged) return localVal
+    if (!localChanged && remoteChanged) return remoteVal
+  }
+  return prefer === 'local' ? (localVal ?? remoteVal) : (remoteVal ?? localVal)
+}
+
+export function attachSameRevisionDeletions(
+  local: ShelfSyncSnapshot,
+  remote: ShelfSyncSnapshot,
+  base: SyncBaseline | undefined,
+  now = Date.now(),
+): ShelfSyncSnapshot {
+  const liveRecords = new Set(local.records.map(r => r.id))
+  const liveEntries = new Set(local.entries.map(e => e.id))
+  const liveBooks = new Set(local.books.map(b => b.id))
+
+  const buildBucket = (
+    liveIds: Set<string>,
+    baseIds: Record<string, string> | undefined,
+    localDel: Record<string, number> | undefined,
+    remoteDel: Record<string, number> | undefined,
+  ) => {
+    const out: Record<string, number> = {}
+    for (const [id, ts] of Object.entries(remoteDel ?? {})) {
+      if (!liveIds.has(id)) out[id] = Math.max(out[id] ?? 0, ts)
+    }
+    for (const [id, ts] of Object.entries(localDel ?? {})) {
+      if (!liveIds.has(id)) out[id] = Math.max(out[id] ?? 0, ts)
+    }
+    for (const id of Object.keys(baseIds ?? {})) {
+      if (!liveIds.has(id) && out[id] === undefined) out[id] = now
+    }
+    return Object.keys(out).length ? out : undefined
+  }
+
+  const records = buildBucket(liveRecords, base?.records, local.deletions?.records, remote.deletions?.records)
+  const entries = buildBucket(liveEntries, base?.entries, local.deletions?.entries, remote.deletions?.entries)
+  const books = buildBucket(liveBooks, base?.books, local.deletions?.books, remote.deletions?.books)
+  const deletions = records || entries || books
+    ? {
+        ...(records ? { records } : {}),
+        ...(entries ? { entries } : {}),
+        ...(books ? { books } : {}),
+      }
+    : undefined
+
+  return {
+    ...local,
+    ...(deletions ? { deletions } : {}),
+  }
+}
+
 export function mergeSnapshots(
   local: ShelfSyncSnapshot,
   remote: ShelfSyncSnapshot,
-  options?: { prefer?: MergePreference },
+  options?: { prefer?: MergePreference; mode?: SyncMergeMode; base?: SyncBaseline },
 ): ShelfSyncSnapshot {
   const prefer: MergePreference = options?.prefer ?? 'remote'
+  const mode: SyncMergeMode = options?.mode ?? 'manual'
+  const base = mode === 'cloud' ? options?.base : undefined
+  const now = Date.now()
 
-  const recordMap = new Map<string, PersonalRecord>()
-  for (const record of local.records) recordMap.set(record.id, { ...record })
-  for (const record of remote.records) {
-    const existing = recordMap.get(record.id)
-    recordMap.set(record.id, existing ? mergePersonalRecord(existing, record, prefer) : { ...record })
-  }
+  const recordsRes = resolveCollection(local.records, remote.records, {
+    mode,
+    baseDigests: base?.records,
+    localDeletes: local.deletions?.records,
+    remoteDeletes: remote.deletions?.records,
+    clone: item => ({ ...item }),
+    mergeConflict: (l, r) => mergePersonalRecord(l, r, prefer),
+    now,
+  })
 
-  const entryMap = new Map<string, MediaItem>()
-  for (const entry of local.entries) entryMap.set(entry.id, { ...entry, tags: [...entry.tags] })
-  for (const entry of remote.entries) {
-    const existing = entryMap.get(entry.id)
-    entryMap.set(entry.id, existing ? mergeMediaItem(existing, entry, prefer) : { ...entry, tags: [...entry.tags] })
-  }
+  const entriesRes = resolveCollection(local.entries, remote.entries, {
+    mode,
+    baseDigests: base?.entries,
+    localDeletes: local.deletions?.entries,
+    remoteDeletes: remote.deletions?.entries,
+    clone: item => ({ ...item, tags: [...item.tags] }),
+    mergeConflict: (l, r) => mergeMediaItem(l, r, prefer),
+    now,
+  })
 
   const readingMap = new Map<string, ReadingDay>()
-  for (const day of local.reading) {
-    readingMap.set(day.id, { ...day, ...(day.slots ? { slots: [...day.slots] as ReadingTimeSlots } : {}) })
-  }
+  for (const day of local.reading) readingMap.set(day.id, cloneReadingDay(day))
   for (const day of remote.reading) {
     const existing = readingMap.get(day.id)
-    readingMap.set(day.id, existing
-      ? mergeReadingDay(existing, day)
-      : { ...day, ...(day.slots ? { slots: [...day.slots] as ReadingTimeSlots } : {}) })
+    readingMap.set(day.id, existing ? mergeReadingDay(existing, day) : cloneReadingDay(day))
   }
 
-  const bookMap = new Map<string, SyncBookMetadata>()
-  for (const book of local.books) bookMap.set(book.id, projectBookMetadata(book))
-  for (const book of remote.books) {
-    const existing = bookMap.get(book.id)
-    bookMap.set(book.id, existing ? mergeSyncBook(existing, book, prefer) : projectBookMetadata(book))
-  }
+  const booksRes = resolveCollection(local.books, remote.books, {
+    mode,
+    baseDigests: base?.books,
+    localDeletes: local.deletions?.books,
+    remoteDeletes: remote.deletions?.books,
+    clone: projectBookMetadata,
+    mergeConflict: (l, r) => mergeSyncBook(l, r, prefer),
+    now,
+  })
 
   const positionKeys = new Set([...Object.keys(local.positions), ...Object.keys(remote.positions)])
   const positions: Record<string, string> = {}
+  const positionUpdatedAt: Record<string, number> = {}
+  const localExportTs = Date.parse(local.exportedAt)
+  const remoteExportTs = Date.parse(remote.exportedAt)
+
   for (const key of [...positionKeys].sort()) {
     const localVal = local.positions[key]
     const remoteVal = remote.positions[key]
-    const chosen = prefer === 'local' ? (localVal || remoteVal) : (remoteVal || localVal)
-    if (chosen) positions[key] = chosen
+    const localTs = local.positionUpdatedAt?.[key]
+    const remoteTs = remote.positionUpdatedAt?.[key]
+
+    if (localVal && !remoteVal) {
+      positions[key] = localVal
+      if (localTs !== undefined) positionUpdatedAt[key] = localTs
+      continue
+    }
+    if (!localVal && remoteVal) {
+      positions[key] = remoteVal
+      if (remoteTs !== undefined) positionUpdatedAt[key] = remoteTs
+      continue
+    }
+    if (!localVal || !remoteVal) continue
+
+    if (localVal === remoteVal) {
+      positions[key] = localVal
+      if (localTs !== undefined || remoteTs !== undefined) {
+        positionUpdatedAt[key] = Math.max(localTs ?? 0, remoteTs ?? 0)
+      }
+      continue
+    }
+
+    let winner: 'local' | 'remote' | undefined
+    if (base) {
+      const baseVal = base.positions[key]
+      const localChanged = localVal !== baseVal
+      const remoteChanged = remoteVal !== baseVal
+      if (localChanged && !remoteChanged) winner = 'local'
+      else if (!localChanged && remoteChanged) winner = 'remote'
+    }
+    if (!winner) {
+      if (localTs !== undefined && remoteTs !== undefined && localTs !== remoteTs) {
+        winner = localTs > remoteTs ? 'local' : 'remote'
+      } else if (localTs !== undefined && remoteTs === undefined && Number.isFinite(remoteExportTs) && localTs > remoteExportTs) {
+        winner = 'local'
+      } else if (remoteTs !== undefined && localTs === undefined && Number.isFinite(localExportTs) && remoteTs > localExportTs) {
+        winner = 'remote'
+      } else {
+        winner = prefer
+      }
+    }
+
+    positions[key] = winner === 'local' ? localVal : remoteVal
+    const chosenTs = winner === 'local' ? localTs : remoteTs
+    if (chosenTs !== undefined) {
+      positionUpdatedAt[key] = chosenTs
+    } else if (base) {
+      positionUpdatedAt[key] = now
+    }
   }
 
-  const preferences = prefer === 'local'
-    ? (local.preferences ?? remote.preferences)
-    : (remote.preferences ?? local.preferences)
-  const theme = prefer === 'local'
-    ? (local.theme ?? remote.theme)
-    : (remote.theme ?? local.theme)
+  const deletions = mode === 'cloud'
+    ? normalizeDeletions(
+        { records: recordsRes.deletions, entries: entriesRes.deletions, books: booksRes.deletions },
+        new Set(recordsRes.items.map(r => r.id)),
+        new Set(entriesRes.items.map(e => e.id)),
+        new Set(booksRes.items.map(b => b.id)),
+      )
+    : undefined
+
+  const preferences = resolveScalar(local.preferences, remote.preferences, base?.preferences, mode, prefer)
+  const theme = resolveScalar(local.theme, remote.theme, base?.theme, mode, prefer)
 
   return {
     schemaVersion: SYNC_SCHEMA_VERSION,
     exportedAt: new Date().toISOString(),
-    records: [...recordMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    entries: [...entryMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    records: recordsRes.items,
+    entries: entriesRes.items,
     reading: [...readingMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
-    books: [...bookMap.values()].sort((a, b) => a.id.localeCompare(b.id)),
+    books: booksRes.items,
     positions,
+    ...(Object.keys(positionUpdatedAt).length ? { positionUpdatedAt } : {}),
+    ...(deletions ? { deletions } : {}),
     ...(preferences !== undefined ? { preferences } : {}),
     ...(theme !== undefined ? { theme } : {}),
   }
 }
 
-export async function applySnapshot(snapshot: ShelfSyncSnapshot): Promise<void> {
+export function syncLocalDeletesFromSnapshot(snapshot: ShelfSyncSnapshot): void {
+  const next: LocalSyncDeletes = {
+    records: { ...(snapshot.deletions?.records ?? {}) },
+    entries: { ...(snapshot.deletions?.entries ?? {}) },
+    books: { ...(snapshot.deletions?.books ?? {}) },
+  }
+  for (const record of snapshot.records) delete next.records[record.id]
+  for (const entry of snapshot.entries) delete next.entries[entry.id]
+  for (const book of snapshot.books) delete next.books[book.id]
+  writeLocalDeletes(next)
+}
+
+export async function applySnapshot(
+  snapshot: ShelfSyncSnapshot,
+  options?: { mode?: SyncMergeMode },
+): Promise<void> {
+  const mode: SyncMergeMode = options?.mode ?? 'manual'
+  const keepRecordIds = new Set(snapshot.records.map(r => r.id))
+  const keepEntryIds = new Set(snapshot.entries.map(e => e.id))
+  const deletedBookIds = new Set(Object.keys(snapshot.deletions?.books ?? {}))
+
   // Never include `bookFiles` in this transaction so local ebook binaries are strictly untouched.
   await runDatabaseTransaction(['books', 'records', 'reading', 'entries'], 'readwrite', transaction => {
     const recordsStore = transaction.objectStore('records')
     for (const record of snapshot.records) recordsStore.put({ ...record })
+    if (mode === 'cloud') {
+      const keyReq = recordsStore.getAllKeys()
+      keyReq.onsuccess = () => {
+        for (const key of keyReq.result) {
+          if (typeof key === 'string' && !key.startsWith('example-') && !keepRecordIds.has(key)) {
+            recordsStore.delete(key)
+          }
+        }
+      }
+    }
 
     const entriesStore = transaction.objectStore('entries')
     for (const entry of snapshot.entries) entriesStore.put({ ...entry, tags: [...entry.tags] })
+    if (mode === 'cloud') {
+      const keyReq = entriesStore.getAllKeys()
+      keyReq.onsuccess = () => {
+        for (const key of keyReq.result) {
+          if (typeof key === 'string' && !keepEntryIds.has(key)) {
+            entriesStore.delete(key)
+          }
+        }
+      }
+    }
 
     const readingStore = transaction.objectStore('reading')
     for (const day of snapshot.reading) {
-      readingStore.put({
-        ...day,
-        ...(day.slots ? { slots: [...day.slots] as ReadingTimeSlots } : {}),
-      })
+      readingStore.put(cloneReadingDay(day))
     }
 
     const booksStore = transaction.objectStore('books')
@@ -611,17 +1258,42 @@ export async function applySnapshot(snapshot: ShelfSyncSnapshot): Promise<void> 
         }
       }
     }
+    if (mode === 'cloud' && deletedBookIds.size > 0) {
+      for (const bookId of deletedBookIds) {
+        const request = booksStore.get(bookId)
+        request.onsuccess = () => {
+          const existing = request.result as { blob?: Blob } | undefined
+          // Protect any legacy inline blob even when metadata tombstone arrives.
+          if (existing && !(existing.blob instanceof Blob)) {
+            booksStore.delete(bookId)
+          }
+        }
+      }
+    }
   }, '同步数据写入本机失败，请检查浏览器存储空间。')
 
+  const nextMeta = readPositionMeta()
+  let metaChanged = false
   for (const [key, value] of Object.entries(snapshot.positions)) {
     if (POSITION_KEY_PATTERN.test(key) && value.length > 0) {
       writeStorage(key, value)
+      const ts = snapshot.positionUpdatedAt?.[key]
+      if (ts !== undefined && nextMeta[key] !== ts) {
+        nextMeta[key] = ts
+        metaChanged = true
+      }
     }
   }
+  if (metaChanged) writePositionMeta(nextMeta)
+
   if (snapshot.preferences !== undefined && isValidPreferencesJson(snapshot.preferences)) {
     writeStorage(storageKeys.readerPreferences, snapshot.preferences)
   }
   if (snapshot.theme === 'light' || snapshot.theme === 'dark') {
     writeStorage(storageKeys.theme, snapshot.theme)
+  }
+
+  if (mode === 'cloud') {
+    syncLocalDeletesFromSnapshot(snapshot)
   }
 }

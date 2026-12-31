@@ -429,8 +429,10 @@ async function mountFoliateReader(
 
   const writes: [string, string][] = []
   stubGlobal(t, 'localStorage', {
-    getItem: () => options?.savedPosition ?? null,
-    setItem: (key: string, value: string) => writes.push([key, value]),
+    getItem: (key: string) => (key === 'shelf-position-meta' ? null : (options?.savedPosition ?? null)),
+    setItem: (key: string, value: string) => {
+      if (key !== 'shelf-position-meta') writes.push([key, value])
+    },
   })
 
   const hooks = registerHooks({

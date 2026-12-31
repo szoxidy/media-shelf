@@ -2,6 +2,7 @@ import { editableBookMetadataFields, maxFileBytes, validateFileHeader } from '..
 import type { EditableBookMetadataField, PrivateBook, PrivateBookMetadata } from '../domain/ebook-file.ts'
 import { extractPrivateBookMetadata } from '../infrastructure/ebook-extractor.ts'
 import { safeCoverUrl } from '../domain/library.ts'
+import { clearLocalDelete, recordLocalDelete } from './browser-storage.ts'
 import { runDatabaseTransaction, runStoreRequest } from './database.ts'
 
 type StoredPrivateBook = Omit<PrivateBook, 'blob'> & { blob?: Blob }
@@ -165,12 +166,14 @@ export async function importPrivateBook(file: File, entryId?: string) {
       const storedFile = await readStoredBookFile(id)
       if (storedFileSize(storedFile) === bytes.byteLength) {
         const result = await updateBook(id, current => current && mergeImportedBook(current, file, format, entryId))
+        clearLocalDelete('books', id)
         return { item: withEmptyBlob(result.item), duplicate: true, repaired: false }
       }
     }
     const { stored, duplicate, repaired } = await upsertImportedBook(
       id, file, format, entryId, bytes, mimeType, mergeImportedBook(existing, file, format, entryId),
     )
+    clearLocalDelete('books', id)
     return { item: withEmptyBlob(stored), duplicate, repaired }
   }
 
@@ -193,6 +196,7 @@ export async function importPrivateBook(file: File, entryId?: string) {
   const { stored, duplicate, repaired } = await upsertImportedBook(
     id, file, format, entryId, bytes, mimeType, toStoredBook(candidate),
   )
+  clearLocalDelete('books', id)
   return { item: duplicate || repaired ? withEmptyBlob(stored) : candidate, duplicate, repaired }
 }
 
@@ -342,4 +346,5 @@ export async function deletePrivateBook(id: string) {
     transaction.objectStore('books').delete(id)
     transaction.objectStore('bookFiles').delete(id)
   })
+  recordLocalDelete('books', id)
 }

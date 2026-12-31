@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Minus, Plus, Scan, ArrowLeftRight, Palette, 
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist'
 import { adjacentPdfPage, normalizePdfPage } from '../../domain/reader-layout.ts'
 import { openPdfDocument } from '../../infrastructure/pdf-runtime.ts'
-import { readStorage, storageKeys, writeStorage } from '../../storage/browser-storage.ts'
+import { readStorage, saveReadingPosition, storageKeys } from '../../storage/browser-storage.ts'
 
 const props = defineProps<{ file: Blob; bookId: string; night: boolean; spread: boolean; chromeVisible?: boolean }>()
 const emit = defineEmits<{ ready: []; rendered: []; toggleChrome: [] }>()
@@ -138,7 +138,7 @@ defineExpose({ turn, canScrollWheel })
 
 watch([pageNumber, zoom, fit, () => props.spread], scheduleRender, { flush: 'post' })
 watch(pageNumber, value => {
-  if (pages.value > 0) writeStorage(storageKeys.pdfPage(props.bookId), String(value))
+  if (pages.value > 0) saveReadingPosition(storageKeys.pdfPage(props.bookId), String(value))
 })
 
 onMounted(async () => {

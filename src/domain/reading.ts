@@ -1,5 +1,10 @@
 export interface ReadingInterval { start: number; end: number }
 export type ReadingTimeSlots = [number, number, number, number]
+export interface ReadingDeviceContribution {
+  milliseconds: number
+  chars?: number
+  slots?: ReadingTimeSlots
+}
 export interface ReadingDay {
   id: string
   day: string
@@ -8,6 +13,7 @@ export interface ReadingDay {
   updatedAt: number
   chars?: number
   slots?: ReadingTimeSlots
+  devices?: Record<string, ReadingDeviceContribution>
 }
 
 export type ReadingSummary = ReturnType<typeof summarizeReading>

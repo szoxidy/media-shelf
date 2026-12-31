@@ -20,14 +20,17 @@ test('读取阅读记录会等待已经开始的在途写入', async () => {
   const writing = recordReadingTime('book-in-flight', { start, end: start + 100 })
   const records = await listReadingDays()
   await writing
-  assert.deepEqual(records.find(item => item.id === '2026-12-02:book-in-flight'), {
-    id: '2026-12-02:book-in-flight',
-    day: '2026-12-02',
-    bookId: 'book-in-flight',
-    milliseconds: 100,
-    slots: [0, 100, 0, 0],
-    updatedAt: start + 100,
-  })
+  const record = records.find(item => item.id === '2026-12-02:book-in-flight')
+  assert.ok(record)
+  assert.equal(record.id, '2026-12-02:book-in-flight')
+  assert.equal(record.day, '2026-12-02')
+  assert.equal(record.bookId, 'book-in-flight')
+  assert.equal(record.milliseconds, 100)
+  assert.deepEqual(record.slots, [0, 100, 0, 0])
+  assert.equal(record.updatedAt, start + 100)
+  assert.ok(record.devices && Object.keys(record.devices).length === 1)
+  const [devEntry] = Object.values(record.devices)
+  assert.deepEqual(devEntry, { milliseconds: 100, slots: [0, 100, 0, 0] })
 })
 
 test('记录已读字数按日期和书籍累加且不覆盖时长与时段', async () => {

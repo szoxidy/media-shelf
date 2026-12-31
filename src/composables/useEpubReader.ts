@@ -30,7 +30,7 @@ import {
 import { bindReaderTouchSurface } from '../infrastructure/epub-interaction.ts'
 import { openFoliateBook } from '../infrastructure/foliate-runtime.ts'
 import { loadedReaderFont, loadReaderFont } from '../infrastructure/reader-font-loader.ts'
-import { readStorage, storageKeys, writeStorage } from '../storage/browser-storage.ts'
+import { readStorage, saveReadingPosition, storageKeys } from '../storage/browser-storage.ts'
 
 export type { ReaderAnnotation } from './useEpubAnnotations.ts'
 
@@ -333,7 +333,7 @@ export function useEpubReader({
     if (!file.value || !isFoliateFormat(file.value.format) || !cfi) return
     anchor = cfi
     visibleCfi.value = cfi
-    writeStorage(storageKeys.epubPosition(file.value.id), cfi)
+    saveReadingPosition(storageKeys.epubPosition(file.value.id), cfi)
   }
 
   function pinCurrentAnchor() {

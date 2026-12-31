@@ -296,13 +296,13 @@ test('mergeSnapshots 对阅读统计、札记、自建条目、书目元数据�
 
   const merged = mergeSnapshots(local, remote)
 
-  // Reading merges deterministically and commutatively.
+  // Reading merges deterministically and commutatively, preserving total >= sum(slots).
   const day28 = merged.reading.find(d => d.id === '2026-12-28:book-1')
   assert.deepEqual(day28, {
     id: '2026-12-28:book-1',
     day: '2026-12-28',
     bookId: 'book-1',
-    milliseconds: 90_000,
+    milliseconds: 115_000,
     updatedAt: 2000,
     chars: 500,
     slots: [10_000, 50_000, 55_000, 0],
@@ -627,4 +627,498 @@ test('useShelfSync 默认不持久化明文口令，勾选记住后仅写入独�
   sync.rememberPassphrase.value = false
   sync.persistPassphrasePreference()
   assert.equal(storage.get('shelf-sync-passphrase'), undefined)
+})
+
+test('复审反例：本机 PDF 第 80 页不被云端未动过的第 12 页覆盖，主动向回翻到第 50 页也不被取大拉回', async t => {
+  await clearAllStores()
+  const storage = installMockStorage(t, { 'shelf-pdf-page-pdf1': '12' })
+  const passphrase = 'sync-passphrase-pdf-position-04'
+  const creds = await deriveSyncCredentials(passphrase)
+
+  let serverVersion = 0
+  let serverPayload: { iv: string; ciphertext: string } | null = null
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const method = init?.method ?? 'GET'
+    if (method === 'GET') {
+      if (!serverPayload) return new Response(null, { status: 404 })
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 200 })
+    }
+    const body = JSON.parse(String(init?.body)) as { expectedVersion: number; iv: string; ciphertext: string }
+    if (body.expectedVersion !== serverVersion) {
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 409 })
+    }
+    serverVersion += 1
+    serverPayload = { iv: body.iv, ciphertext: body.ciphertext }
+    return new Response(JSON.stringify({ version: serverVersion }), { status: 200 })
+  }
+
+  // v1: both synced at PDF page 12
+  const v1 = await runCloudSync({ syncUrl: 'https://sync.example.com', passphrase, fetchImpl: mockFetch })
+  assert.equal(v1.version, 1)
+
+  // Device B updates another record and pushes v2 while leaving pdf1 untouched at page 12
+  const deviceBSnap = emptySnapshot({
+    records: [{ id: 'other-book', status: 'done', review: '另一设备新增笔记', spoiler: false, date: '2026-12-30' }],
+    positions: { 'shelf-pdf-page-pdf1': '12' },
+  })
+  serverVersion = 2
+  serverPayload = await encryptSnapshot(JSON.stringify(deviceBSnap), creds.encKey)
+
+  // Local Device A reads pdf1 to page 80
+  storage.set('shelf-pdf-page-pdf1', '80')
+
+  const v3 = await runCloudSync({
+    syncUrl: 'https://sync.example.com',
+    passphrase,
+    lastSyncUrl: v1.syncUrl,
+    lastVersion: v1.version,
+    lastBucketId: v1.bucketId,
+    fetchImpl: mockFetch,
+  })
+  assert.equal(storage.get('shelf-pdf-page-pdf1'), '80', '本机已读到第 80 页不应被远端未动过的第 12 页覆盖')
+  assert.equal(v3.snapshot.positions['shelf-pdf-page-pdf1'], '80')
+
+  // Device B writes another record at v4 while pdf1 stays at 80
+  const deviceBSnap2 = emptySnapshot({
+    records: [
+      { id: 'other-book', status: 'done', review: '另一设备新增笔记', spoiler: false, date: '2026-12-30' },
+      { id: 'other-book-2', status: 'wish', review: '', spoiler: false, date: '2026-12-30' },
+    ],
+    positions: { 'shelf-pdf-page-pdf1': '80' },
+  })
+  serverVersion = 4
+  serverPayload = await encryptSnapshot(JSON.stringify(deviceBSnap2), creds.encKey)
+
+  // Local Device A actively flips BACK from page 80 to page 50
+  storage.set('shelf-pdf-page-pdf1', '50')
+
+  const v5 = await runCloudSync({
+    syncUrl: 'https://sync.example.com',
+    passphrase,
+    lastSyncUrl: v3.syncUrl,
+    lastVersion: v3.version,
+    lastBucketId: v3.bucketId,
+    fetchImpl: mockFetch,
+  })
+  assert.equal(storage.get('shelf-pdf-page-pdf1'), '50', '主动向回翻到第 50 页不得被简单取最大页拉回 80')
+  assert.equal(v5.snapshot.positions['shelf-pdf-page-pdf1'], '50')
+})
+
+test('复审反例：跨设备删除札记可传播且不复活，同时不误删旧设备独有数据，手动合并导入不删本地', async t => {
+  await clearAllStores()
+  installMockStorage(t)
+  await savePersonalRecord({ id: 'rec-shared-del', status: 'done', review: '待删除札记', spoiler: false, date: '2026-12-28' })
+  await savePersonalRecord({ id: 'rec-shared-keep', status: 'done', review: '保留札记', spoiler: false, date: '2026-12-28' })
+
+  const passphrase = 'sync-passphrase-delete-prop-05'
+  const creds = await deriveSyncCredentials(passphrase)
+  let serverVersion = 0
+  let serverPayload: { iv: string; ciphertext: string } | null = null
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const method = init?.method ?? 'GET'
+    if (method === 'GET') {
+      if (!serverPayload) return new Response(null, { status: 404 })
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 200 })
+    }
+    const body = JSON.parse(String(init?.body)) as { expectedVersion: number; iv: string; ciphertext: string }
+    if (body.expectedVersion !== serverVersion) {
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 409 })
+    }
+    serverVersion += 1
+    serverPayload = { iv: body.iv, ciphertext: body.ciphertext }
+    return new Response(JSON.stringify({ version: serverVersion }), { status: 200 })
+  }
+
+  // v1: initial sync has both records
+  const v1 = await runCloudSync({ syncUrl: 'https://sync.example.com', passphrase, fetchImpl: mockFetch })
+
+  // Device B pushes v2 adding rec-b-only while still having rec-shared-del
+  serverVersion = 2
+  serverPayload = await encryptSnapshot(JSON.stringify(emptySnapshot({
+    records: [
+      { id: 'rec-shared-del', status: 'done', review: '待删除札记', spoiler: false, date: '2026-12-28' },
+      { id: 'rec-shared-keep', status: 'done', review: '保留札记', spoiler: false, date: '2026-12-28' },
+      { id: 'rec-b-only', status: 'done', review: '设备 B 新增', spoiler: false, date: '2026-12-30' },
+    ],
+  })), creds.encKey)
+
+  // Local Device A deletes rec-shared-del and syncs against v2 (version changed!)
+  const { deletePersonalRecord } = await import('../src/storage/personal-records.ts')
+  await deletePersonalRecord('rec-shared-del')
+
+  const v3 = await runCloudSync({
+    syncUrl: 'https://sync.example.com',
+    passphrase,
+    lastSyncUrl: v1.syncUrl,
+    lastVersion: v1.version,
+    lastBucketId: v1.bucketId,
+    fetchImpl: mockFetch,
+  })
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'rec-shared-del'), false, '远端版本变化时本机已删札记不应复活')
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'rec-b-only'), true, '远端新增札记应被拉回')
+  assert.equal(v3.snapshot.records.some(r => r.id === 'rec-shared-del'), false)
+
+  // Manual importBackup of a backup missing rec-b-only must NOT delete local rec-b-only
+  const sync = useShelfSync()
+  const partialBackup = new File([JSON.stringify(emptySnapshot({
+    records: [{ id: 'rec-imported', status: 'wish', review: '手工导入', spoiler: false, date: '2026-12-30' }],
+  }))], 'backup.json', { type: 'application/json' })
+  const importedOk = await sync.importBackup(partialBackup)
+  assert.equal(importedOk, true)
+  const afterImport = await listPersonalRecords()
+  assert.equal(afterImport.some(r => r.id === 'rec-b-only'), true, '手动合并导入不得删除本机既有札记')
+  assert.equal(afterImport.some(r => r.id === 'rec-imported'), true)
+})
+
+test('复审反例：同书同日早 20 分晚 30 分合并后总时长与分时总和均为 50 分，重复同步不重复相加', () => {
+  const min = 60_000
+  const morning = emptySnapshot({
+    reading: [{
+      id: '2026-12-30:book-1',
+      day: '2026-12-30',
+      bookId: 'book-1',
+      milliseconds: 20 * min,
+      updatedAt: 1000,
+      slots: [0, 20 * min, 0, 0],
+    }],
+  })
+  const evening = emptySnapshot({
+    reading: [{
+      id: '2026-12-30:book-1',
+      day: '2026-12-30',
+      bookId: 'book-1',
+      milliseconds: 30 * min,
+      updatedAt: 2000,
+      slots: [0, 0, 0, 30 * min],
+    }],
+  })
+
+  const merged = mergeSnapshots(morning, evening)
+  const day = merged.reading[0]
+  assert.deepEqual(day.slots, [0, 20 * min, 0, 30 * min])
+  assert.equal(day.milliseconds, 50 * min, '总时长应与分时之和一致为 50 分钟')
+
+  // Repeated merge with either side or self must be idempotent (never double-add)
+  const again = mergeSnapshots(merged, evening)
+  assert.equal(again.reading[0].milliseconds, 50 * min)
+  assert.deepEqual(again.reading[0].slots, [0, 20 * min, 0, 30 * min])
+})
+
+test('复审反例：两份各 71 条×20000 汉字有效快照合并超 8 MiB 时，推送前拦截且不写回本机；PUT 失败也不覆盖本机', async t => {
+  await clearAllStores()
+  const storage = installMockStorage(t, { 'shelf-pdf-page-stay': '10' })
+
+  const bigReview = '汉'.repeat(20_000)
+  const makeEntries = (prefix: string) => Array.from({ length: 71 }, (_, idx) => ({
+    id: `${prefix}-${String(idx).padStart(2, '0')}`,
+    kind: 'book' as const,
+    status: 'done' as const,
+    title: `条目 ${prefix}-${idx}`,
+    tags: [] as string[],
+    review: bigReview,
+  }))
+
+  const localEntries = makeEntries('local')
+  const remoteEntries = makeEntries('remote')
+  for (const entry of localEntries) await saveUserEntry(entry)
+
+  const localSnap = await exportLocalSnapshot()
+  const localBytes = new TextEncoder().encode(JSON.stringify(localSnap)).byteLength
+  assert.ok(localBytes > 4_000_000 && localBytes < MAX_SNAPSHOT_BYTES)
+
+  const remoteSnap = emptySnapshot({
+    entries: remoteEntries,
+    positions: { 'shelf-pdf-page-remote-should-not-apply': '99' },
+  })
+  const remoteJson = JSON.stringify(remoteSnap)
+  const remoteBytes = new TextEncoder().encode(remoteJson).byteLength
+  assert.ok(remoteBytes > 4_000_000 && remoteBytes < MAX_SNAPSHOT_BYTES)
+  assert.ok(localBytes + remoteBytes > MAX_SNAPSHOT_BYTES)
+
+  const passphrase = 'sync-passphrase-oversize-06'
+  const creds = await deriveSyncCredentials(passphrase)
+  const remoteEnc = await encryptSnapshot(remoteJson, creds.encKey)
+  let putCalled = false
+
+  await assert.rejects(
+    runCloudSync({
+      syncUrl: 'https://sync.example.com',
+      passphrase,
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(JSON.stringify({ version: 1, ...remoteEnc }), { status: 200 })
+        }
+        putCalled = true
+        return new Response(JSON.stringify({ version: 2 }), { status: 200 })
+      },
+    }),
+    /超出.*上限|8\s*MB|8\s*MiB/,
+  )
+  assert.equal(putCalled, false, '合并后超限时不应发起 PUT')
+  assert.equal((await listUserEntries()).length, 71, '合并超限失败时不得先将远端条目写回本机')
+  assert.equal(storage.get('shelf-pdf-page-remote-should-not-apply'), undefined, '失败时不得先改写本机阅读位置')
+
+  // Even when merged snapshot is small, if PUT fails (e.g. network error or 413), local IDB must NOT be overwritten
+  await clearAllStores()
+  await savePersonalRecord({ id: 'only-local', status: 'done', review: '本地原样', spoiler: false, date: '2026-12-30' })
+  const smallRemote = await encryptSnapshot(JSON.stringify(emptySnapshot({
+    records: [{ id: 'from-remote-on-failed-put', status: 'done', review: '失败时不该落本机', spoiler: false, date: '2026-12-30' }],
+    positions: { 'shelf-pdf-page-stay': '77' },
+  })), creds.encKey)
+
+  await assert.rejects(
+    runCloudSync({
+      syncUrl: 'https://sync.example.com',
+      passphrase,
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(JSON.stringify({ version: 1, ...smallRemote }), { status: 200 })
+        }
+        return new Response(null, { status: 413 })
+      },
+    }),
+    /上限/,
+  )
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'from-remote-on-failed-put'), false, 'PUT 413 失败时不得已改写本机 IDB')
+  assert.equal(storage.get('shelf-pdf-page-stay'), '10', 'PUT 413 失败时不得已改写本机位置')
+})
+
+test('阅读统计按设备归属区分独立增量与共享历史：同时段双端累加准确，重复同步严格幂等', () => {
+  const min = 60_000
+  // Both devices started from shared legacy 10m in morning slot, then Device A read +20m and Device B read +15m in the SAME morning slot.
+  const devA = emptySnapshot({
+    reading: [{
+      id: '2026-12-31:book-1',
+      day: '2026-12-31',
+      bookId: 'book-1',
+      milliseconds: 30 * min,
+      updatedAt: 1000,
+      chars: 3000,
+      slots: [0, 30 * min, 0, 0],
+      devices: {
+        'dev-aaaa1111': { milliseconds: 20 * min, chars: 2000, slots: [0, 20 * min, 0, 0] },
+      },
+    }],
+  })
+  const devB = emptySnapshot({
+    reading: [{
+      id: '2026-12-31:book-1',
+      day: '2026-12-31',
+      bookId: 'book-1',
+      milliseconds: 25 * min,
+      updatedAt: 2000,
+      chars: 2500,
+      slots: [0, 25 * min, 0, 0],
+      devices: {
+        'dev-bbbb2222': { milliseconds: 15 * min, chars: 1500, slots: [0, 15 * min, 0, 0] },
+      },
+    }],
+  })
+
+  const merged = mergeSnapshots(devA, devB)
+  const day = merged.reading[0]
+  assert.equal(day.milliseconds, 45 * min)
+  assert.equal(day.chars, 4500)
+  assert.deepEqual(day.slots, [0, 45 * min, 0, 0])
+
+  // Repeated sync with either side or self must stay exactly 45m / 4500 chars.
+  const repeat1 = mergeSnapshots(merged, devB)
+  const repeat2 = mergeSnapshots(repeat1, devA)
+  const repeat3 = mergeSnapshots(repeat2, merged)
+  assert.equal(repeat3.reading[0].milliseconds, 45 * min)
+  assert.equal(repeat3.reading[0].chars, 4500)
+  assert.deepEqual(repeat3.reading[0].slots, [0, 45 * min, 0, 0])
+  // Commutative check
+  assert.deepEqual(mergeSnapshots(devB, devA).reading, merged.reading)
+})
+
+test('跨设备删除传播到另一台已同步设备、并发修改胜过删除、旧设备独有数据不被误删，且旧 books.blob 受保护', async t => {
+  await clearAllStores()
+  installMockStorage(t)
+  const { saveReadingPosition } = await import('../src/storage/browser-storage.ts')
+  saveReadingPosition('shelf-pdf-page-p1', '40', 1000)
+  // Re-writing the exact same value must NOT bump timestamp
+  saveReadingPosition('shelf-pdf-page-p1', '40', 9999)
+  const snapPos = await exportLocalSnapshot()
+  assert.equal(snapPos.positionUpdatedAt?.['shelf-pdf-page-p1'], 1000)
+  // Flipping back to page 25 DOES bump timestamp
+  saveReadingPosition('shelf-pdf-page-p1', '25', 5000)
+
+  const localMovedBack = await exportLocalSnapshot()
+  const remoteEarlierMove = emptySnapshot({
+    positions: { 'shelf-pdf-page-p1': '90' },
+    positionUpdatedAt: { 'shelf-pdf-page-p1': 3000 },
+  })
+  const resolvedPos = mergeSnapshots(localMovedBack, remoteEarlierMove, { mode: 'cloud', prefer: 'remote' })
+  assert.equal(resolvedPos.positions['shelf-pdf-page-p1'], '25', '并发翻页按较新修改时间胜出，支持主动向回翻')
+
+  // Simulate Device B synced at v1 with rec-del & rec-edit, plus a legacy inline blob book
+  await clearAllStores()
+  installMockStorage(t)
+  await savePersonalRecord({ id: 'rec-del', status: 'done', review: '稍后被设备A删', spoiler: false, date: '2026-12-28' })
+  await savePersonalRecord({ id: 'rec-edit', status: 'current', review: '旧内容', spoiler: false, date: '2026-12-28' })
+  await runStoreTransaction('books', 'readwrite', store => {
+    store.put({
+      id: 'legacy-blob-protected',
+      filename: 'old.pdf',
+      format: 'pdf',
+      size: 12,
+      addedAt: '2025-01-01T00:00:00.000Z',
+      entryId: null,
+      trashed: false,
+      blob: new Blob(['%PDF-1.4\nkeep']),
+    })
+  })
+
+  const passphrase = 'sync-passphrase-propagation-07'
+  const creds = await deriveSyncCredentials(passphrase)
+  let serverVersion = 0
+  let serverPayload: { iv: string; ciphertext: string } | null = null
+  const mockFetch: typeof fetch = async (_input, init) => {
+    const method = init?.method ?? 'GET'
+    if (method === 'GET') {
+      if (!serverPayload) return new Response(null, { status: 404 })
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 200 })
+    }
+    const body = JSON.parse(String(init?.body)) as { expectedVersion: number; iv: string; ciphertext: string }
+    if (body.expectedVersion !== serverVersion) {
+      return new Response(JSON.stringify({ version: serverVersion, ...serverPayload }), { status: 409 })
+    }
+    serverVersion += 1
+    serverPayload = { iv: body.iv, ciphertext: body.ciphertext }
+    return new Response(JSON.stringify({ version: serverVersion }), { status: 200 })
+  }
+
+  // Device B syncs v1 (establishes baseline)
+  const v1 = await runCloudSync({ syncUrl: 'https://sync.example.com', passphrase, fetchImpl: mockFetch })
+
+  // Device B edits rec-edit locally
+  await savePersonalRecord({ id: 'rec-edit', status: 'done', review: '设备B并发改过的新内容', spoiler: false, date: '2026-12-31' })
+
+  // Meanwhile Device A deleted rec-del, rec-edit, and legacy-blob-protected in v2
+  serverVersion = 2
+  serverPayload = await encryptSnapshot(JSON.stringify(emptySnapshot({
+    deletions: {
+      records: { 'rec-del': 10_000, 'rec-edit': 10_000 },
+      books: { 'legacy-blob-protected': 10_000 },
+    },
+  })), creds.encKey)
+
+  const v3 = await runCloudSync({
+    syncUrl: 'https://sync.example.com',
+    passphrase,
+    lastSyncUrl: v1.syncUrl,
+    lastVersion: v1.version,
+    lastBucketId: v1.bucketId,
+    fetchImpl: mockFetch,
+  })
+  const bRecords = await listPersonalRecords()
+  assert.equal(bRecords.some(r => r.id === 'rec-del'), false, '未改动条目应随远端删除传播从本机 IDB 删除')
+  assert.equal(bRecords.find(r => r.id === 'rec-edit')?.review, '设备B并发改过的新内容', '并发修改应胜过远端删除不丢正文')
+  assert.equal(v3.snapshot.records.some(r => r.id === 'rec-del'), false)
+  const protectedBook = await runStoreRequest<{ blob?: Blob } | undefined>('books', 'readonly', s => s.get('legacy-blob-protected'))
+  assert.equal(await protectedBook?.blob?.text(), '%PDF-1.4\nkeep', '旧版 books.blob 即使遇到 book 墓碑也绝不被删除')
+
+  // Old Device C (never synced before: no lastSyncUrl/lastVersion) has unique record rec-c-only -> must NOT be deleted!
+  await clearAllStores()
+  installMockStorage(t)
+  await savePersonalRecord({ id: 'rec-c-only', status: 'done', review: '旧设备独有数据', spoiler: false, date: '2026-12-20' })
+  const v4 = await runCloudSync({ syncUrl: 'https://sync.example.com', passphrase, fetchImpl: mockFetch })
+  assert.equal(v4.snapshot.records.some(r => r.id === 'rec-c-only'), true, '旧设备首次同步不得误删其独有记录')
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'rec-c-only'), true)
+})
+
+test('导出校验最终 JSON 字节与可回读性，推送前校验加密请求体字节上限且断网/双409不覆盖本机', async t => {
+  await clearAllStores()
+  const storage = installMockStorage(t, { 'shelf-pdf-page-safe': '15' })
+  const { serializeSyncSnapshot } = await import('../src/storage/sync-snapshot.ts')
+
+  // 145 entries × 20,000 CJK chars ≈ 8.7 MB UTF-8 -> serializeSyncSnapshot rejects before export
+  const big = '汉'.repeat(20_000)
+  const oversizeSnap = emptySnapshot({
+    entries: Array.from({ length: 145 }, (_, idx) => ({
+      id: `over-${idx}`,
+      kind: 'book' as const,
+      status: 'done' as const,
+      title: `超限条目 ${idx}`,
+      tags: [],
+      review: big,
+    })),
+  })
+  assert.throws(() => serializeSyncSnapshot(oversizeSnap, { pretty: true, verifyReadable: true }), /超出 8 MiB 上限/)
+
+  // Encrypted PUT envelope limit check (e.g. 2 MiB Worker limit): ~1.7 MiB plaintext becomes ~2.27 MiB base64 JSON -> rejected BEFORE PUT!
+  await clearAllStores()
+  const mediumEntries = Array.from({ length: 30 }, (_, idx) => ({
+    id: `med-${idx}`,
+    kind: 'book' as const,
+    status: 'done' as const,
+    title: `中等条目 ${idx}`,
+    tags: [],
+    review: big,
+  }))
+  for (const e of mediumEntries) await saveUserEntry(e)
+
+  const passphrase = 'sync-passphrase-envelope-08'
+  const creds = await deriveSyncCredentials(passphrase)
+  const remoteSmall = await encryptSnapshot(JSON.stringify(emptySnapshot({
+    records: [{ id: 'should-not-land-local', status: 'done', review: '未成功上传不应落本机', spoiler: false, date: '2026-12-31' }],
+    positions: { 'shelf-pdf-page-safe': '99' },
+  })), creds.encKey)
+
+  let putAttempts = 0
+  await assert.rejects(
+    runCloudSync({
+      syncUrl: 'https://sync.example.com',
+      passphrase,
+      maxRequestBytes: 2 * 1024 * 1024,
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(JSON.stringify({ version: 1, ...remoteSmall }), { status: 200 })
+        }
+        putAttempts++
+        return new Response(JSON.stringify({ version: 2 }), { status: 200 })
+      },
+    }),
+    /加密后同步请求体.*超出服务端上限/,
+  )
+  assert.equal(putAttempts, 0, '加密封装超服务端上限时应在 PUT 前拦截')
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'should-not-land-local'), false)
+  assert.equal(storage.get('shelf-pdf-page-safe'), '15')
+
+  // Network disconnect during PUT after pulling remote must NOT overwrite local
+  await clearAllStores()
+  await savePersonalRecord({ id: 'local-safe', status: 'done', review: '断网保护', spoiler: false, date: '2026-12-31' })
+  await assert.rejects(
+    runCloudSync({
+      syncUrl: 'https://sync.example.com',
+      passphrase,
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(JSON.stringify({ version: 1, ...remoteSmall }), { status: 200 })
+        }
+        throw new TypeError('Failed to fetch')
+      },
+    }),
+    /无法连接同步服务/,
+  )
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'should-not-land-local'), false)
+  assert.equal(storage.get('shelf-pdf-page-safe'), '15')
+
+  // Double 409 conflict must NOT overwrite local either
+  await assert.rejects(
+    runCloudSync({
+      syncUrl: 'https://sync.example.com',
+      passphrase,
+      fetchImpl: async (_input, init) => {
+        if ((init?.method ?? 'GET') === 'GET') {
+          return new Response(JSON.stringify({ version: 1, ...remoteSmall }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ version: 2, ...remoteSmall }), { status: 409 })
+      },
+    }),
+    /同步冲突/,
+  )
+  assert.equal((await listPersonalRecords()).some(r => r.id === 'should-not-land-local'), false)
+  assert.equal(storage.get('shelf-pdf-page-safe'), '15')
 })
